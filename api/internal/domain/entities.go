@@ -35,6 +35,11 @@ type User struct {
 	AcceptedTermsVersion   string
 	AcceptedPrivacyVersion string
 
+	// AIConsentVersion and AIConsentAt record what was agreed to and when.
+	// Both are empty while AIConsent is off.
+	AIConsentVersion string
+	AIConsentAt      *time.Time
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
