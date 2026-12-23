@@ -29,6 +29,7 @@ import { useDashboard } from '../../../src/dashboard/useDashboard'
 import { formatRupiah } from '../../../src/format/money'
 import { NotificationIcon } from '../../../src/icons/src'
 import { useUnreadCount } from '../../../src/notifications/useUnreadCount'
+import { currentMonthRange } from '../../../src/reports/monthSeries'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
 import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
@@ -72,7 +73,7 @@ export default function HomeScreen() {
             <>
               <DueBills />
               <OverBudget />
-              <MonthSummary balance={data.liquid_balance} spent={data.budget_used} />
+              <MonthSummary balance={data.liquid_balance} />
               <TopGoal goals={data.goals} />
               <TopCategories categories={data.top_categories} />
               <Suggestions />
@@ -216,8 +217,10 @@ function OverBudget() {
   )
 }
 
-function MonthSummary({ balance, spent }: { balance: number; spent: number }) {
+function MonthSummary({ balance }: { balance: number }) {
   const router = useRouter()
+  // Not `budget_used`: that covers the active budget only, and is 0 without one.
+  const month = useCashFlowReport(currentMonthRange(new Date()))
   return (
     <YStack>
       <LinkRow
@@ -227,7 +230,8 @@ function MonthSummary({ balance, spent }: { balance: number; spent: number }) {
       />
       <LinkRow
         title="Pengeluaran bulan ini"
-        trailing={<Amount>{formatRupiah(spent)}</Amount>}
+        detail={month.isError && !month.data ? 'Belum bisa dimuat' : undefined}
+        trailing={month.data ? <Amount>{formatRupiah(month.data.expenses)}</Amount> : undefined}
         onPress={() => router.push('/(app)/(tabs)/transactions')}
       />
     </YStack>
