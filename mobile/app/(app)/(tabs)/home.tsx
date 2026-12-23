@@ -21,6 +21,7 @@ import {
   LedgerRow,
   Meta,
   MetaS,
+  Micro,
   Screen,
   SectionHeading,
   Wordmark,
@@ -28,7 +29,10 @@ import {
 import { useDashboard } from '../../../src/dashboard/useDashboard'
 import { toRFC3339 } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
+import { useUnreadCount } from '../../../src/notifications/useUnreadCount'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
+import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
+import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
 
 type AttentionItem = {
   key: string
@@ -50,6 +54,9 @@ export default function HomeScreen() {
 
   const userInitial = user?.display_name?.trim()?.[0]?.toUpperCase() ?? '?'
   const markBillPaid = useMarkBillPaid()
+  const unreadCount = useUnreadCount().data ?? 0
+  const suggestions = useBudgetSuggestions()
+  const suggestionCount = promotedSuggestionCount(suggestions.data?.length, user?.ai_consent)
 
   // No single endpoint returns "everything needing attention" — combined
   // here from bills (overdue/due-today, via currentBillPeriodDueDate + the
@@ -105,31 +112,49 @@ export default function HomeScreen() {
         <Screen>
           <XStack justifyContent="space-between" alignItems="center" marginBottom="$4.5">
             <Wordmark size="s">SakuPlan</Wordmark>
-            <Pressable
-              onPress={() => router.push('/(app)/profile')}
-              hitSlop={{ top: 7, bottom: 7, left: 7, right: 7 }}
-            >
-              <View
-                width={30}
-                height={30}
-                borderRadius={15}
-                borderWidth={1.5}
-                borderColor="$terjaga"
-                backgroundColor="$putih"
+            <XStack alignItems="center" gap={12}>
+              <XStack
                 alignItems="center"
-                justifyContent="center"
+                gap={5}
+                hitSlop={{ top: 13, bottom: 13, left: 14, right: 5 }}
+                pressStyle={{ opacity: 0.7 }}
+                onPress={() => router.push('/(app)/notifications')}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'
+                }
               >
-                <Amount size={12}>{userInitial}</Amount>
-              </View>
-            </Pressable>
+                <BodyS>Notifikasi</BodyS>
+                {unreadCount > 0 ? (
+                  <View width={6} height={6} borderRadius={3} backgroundColor="$peringatan" />
+                ) : null}
+              </XStack>
+              <Pressable
+                onPress={() => router.push('/(app)/profile')}
+                hitSlop={{ top: 7, bottom: 7, left: 7, right: 7 }}
+              >
+                <View
+                  width={30}
+                  height={30}
+                  borderRadius={15}
+                  borderWidth={1.5}
+                  borderColor="$terjaga"
+                  backgroundColor="$putih"
+                  alignItems="center"
+                  justifyContent="center"
+                >
+                  <Amount size={12}>{userInitial}</Amount>
+                </View>
+              </Pressable>
+            </XStack>
           </XStack>
 
-          {dashboard.isLoading || !dashboard.data ? (
+          {dashboard.isError && !dashboard.data ? (
+            <Meta color="$peringatan">Gagal memuat ringkasan. Coba lagi nanti.</Meta>
+          ) : !dashboard.data ? (
             <YStack alignItems="center" paddingTop="$6">
               <Spinner size="large" color="$terjaga" />
             </YStack>
-          ) : dashboard.isError ? (
-            <Meta color="$peringatan">Gagal memuat ringkasan. Coba lagi nanti.</Meta>
           ) : (
             <>
               <BodyS color="$kulit" marginBottom="$4.5">
@@ -223,7 +248,27 @@ export default function HomeScreen() {
                 </YStack>
               ) : null}
 
-              {/* AI banner omitted — no AI backend exists yet. */}
+              {suggestionCount > 0 ? (
+                <Pressable
+                  onPress={() => router.push('/(app)/ai-review')}
+                  accessibilityRole="button"
+                >
+                  <DashedBox
+                    color="#D2A21B"
+                    fill="rgba(210,162,27,0.05)"
+                    radius={8}
+                    style={{ paddingVertical: 12, paddingHorizontal: 14, marginTop: 20 }}
+                  >
+                    <Micro color="$leluasa" marginBottom="$1">
+                      SARAN AI · MENUNGGU PERSETUJUAN
+                    </Micro>
+                    <BodyS color="$kulit">
+                      {`${suggestionCount} rekomendasi anggaran · `}
+                      <BodyS fontWeight="500">Tinjau rekomendasi ›</BodyS>
+                    </BodyS>
+                  </DashedBox>
+                </Pressable>
+              ) : null}
             </>
           )}
         </Screen>

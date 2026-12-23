@@ -1,8 +1,7 @@
 import { formatDateID } from '../format/date'
 
-// SCREENS.md §7's 4-branch rule: 'paid' is the first branch, but Bill has no
-// status field and there is no mark-paid endpoint, so only these 3 are ever
-// reachable against the real API.
+// The three unpaid branches of SCREENS.md §7's status line. The first branch,
+// 'paid', is decided by isPaidForPeriod before this is called.
 export function billUrgency(
   dueDateIso: string,
   now: Date
