@@ -1,0 +1,206 @@
+{
+  "name": "sakuplan-icons",
+  "style": "outline",
+  "framework": "react-native",
+  "grid": 24,
+  "icons": [
+    {
+      "name": "home",
+      "label": "Beranda",
+      "group": "navigation",
+      "tags": [
+        "house"
+      ],
+      "component": "HomeIcon"
+    },
+    {
+      "name": "transactions",
+      "label": "Transaksi",
+      "group": "navigation",
+      "tags": [
+        "in",
+        "out"
+      ],
+      "component": "TransactionsIcon"
+    },
+    {
+      "name": "budget",
+      "label": "Anggaran",
+      "group": "navigation",
+      "tags": [
+        "pocket",
+        "wallet"
+      ],
+      "component": "BudgetIcon"
+    },
+    {
+      "name": "report",
+      "label": "Laporan",
+      "group": "navigation",
+      "tags": [
+        "chart"
+      ],
+      "component": "ReportIcon"
+    },
+    {
+      "name": "notification",
+      "label": "Notifikasi",
+      "group": "app",
+      "tags": [
+        "bell"
+      ],
+      "component": "NotificationIcon"
+    },
+    {
+      "name": "ai-suggestion",
+      "label": "Rekomendasi AI",
+      "group": "planning",
+      "tags": [
+        "spark"
+      ],
+      "component": "AiSuggestionIcon"
+    },
+    {
+      "name": "goal",
+      "label": "Target tabungan",
+      "group": "planning",
+      "tags": [
+        "flag"
+      ],
+      "component": "GoalIcon"
+    },
+    {
+      "name": "privacy",
+      "label": "Privasi & keamanan",
+      "group": "app",
+      "tags": [
+        "shield"
+      ],
+      "component": "PrivacyIcon"
+    },
+    {
+      "name": "more",
+      "label": "Lainnya",
+      "group": "navigation",
+      "tags": [
+        "menu"
+      ],
+      "component": "MoreIcon"
+    },
+    {
+      "name": "profile",
+      "label": "Profil & preferensi",
+      "group": "account",
+      "tags": [
+        "user"
+      ],
+      "component": "ProfileIcon"
+    },
+    {
+      "name": "account",
+      "label": "Akun & saldo",
+      "group": "account",
+      "tags": [
+        "bank",
+        "card"
+      ],
+      "component": "AccountIcon"
+    },
+    {
+      "name": "bill",
+      "label": "Tagihan berulang",
+      "group": "planning",
+      "tags": [
+        "receipt",
+        "invoice"
+      ],
+      "component": "BillIcon"
+    },
+    {
+      "name": "salary",
+      "label": "Gaji",
+      "group": "category",
+      "tags": [
+        "income",
+        "wallet"
+      ],
+      "component": "SalaryIcon"
+    },
+    {
+      "name": "bonus",
+      "label": "Bonus",
+      "group": "category",
+      "tags": [
+        "gift"
+      ],
+      "component": "BonusIcon"
+    },
+    {
+      "name": "food",
+      "label": "Makanan dan Minuman",
+      "group": "category",
+      "tags": [
+        "utensils",
+        "bowl"
+      ],
+      "component": "FoodIcon"
+    },
+    {
+      "name": "transport",
+      "label": "Transportasi",
+      "group": "category",
+      "tags": [
+        "car",
+        "bus"
+      ],
+      "component": "TransportIcon"
+    },
+    {
+      "name": "housing",
+      "label": "Tempat Tinggal",
+      "group": "category",
+      "tags": [
+        "key",
+        "rent"
+      ],
+      "component": "HousingIcon"
+    },
+    {
+      "name": "health",
+      "label": "Kesehatan",
+      "group": "category",
+      "tags": [
+        "heart"
+      ],
+      "component": "HealthIcon"
+    },
+    {
+      "name": "education",
+      "label": "Pendidikan",
+      "group": "category",
+      "tags": [
+        "book"
+      ],
+      "component": "EducationIcon"
+    },
+    {
+      "name": "entertainment",
+      "label": "Hiburan",
+      "group": "category",
+      "tags": [
+        "ticket",
+        "game"
+      ],
+      "component": "EntertainmentIcon"
+    },
+    {
+      "name": "category-other",
+      "label": "Kategori lain",
+      "group": "category",
+      "tags": [
+        "tag"
+      ],
+      "component": "CategoryOtherIcon"
+    }
+  ]
+}
