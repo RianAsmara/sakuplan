@@ -3,6 +3,7 @@
 Read these files before changing code:
 
 - `@docs/PRD.md`
+- `@docs/FINANCIAL_RULES.md`
 - `@docs/ARCHITECTURE.md`
 - `@docs/IMPLEMENTATION_PLAN.md`
 - `@docs/SECURITY.md`

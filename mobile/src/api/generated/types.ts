@@ -415,6 +415,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description When the bills due in the period + savings commitment + minimum buffer + allocations exceed the expected income, activation returns 409 BUDGET_SHORTFALL with the figures. Send acknowledge_shortfall to activate anyway; the override is audited (BUD-004). */
         post: operations["activateBudget"];
         delete?: never;
         options?: never;
@@ -870,6 +871,26 @@ export interface components {
              * @description due_date of the most recently paid bill_occurrence, or absent if none has ever been paid.
              */
             last_paid_due_date?: string | null;
+            /**
+             * Format: date
+             * @description The oldest unpaid due date, in the user's timezone. It is in the past when the bill is overdue. Pay this one next. Absent for an inactive bill.
+             */
+            next_due_date?: string;
+        };
+        BudgetShortfallError: {
+            error: {
+                code: string;
+                message: string;
+                request_id: string;
+                details?: {
+                    expected_income: components["schemas"]["Money"];
+                    fixed_bills: components["schemas"]["Money"];
+                    savings_commitment: components["schemas"]["Money"];
+                    minimum_buffer: components["schemas"]["Money"];
+                    allocations: components["schemas"]["Money"];
+                    shortfall: components["schemas"]["Money"];
+                };
+            };
         };
         MarkBillPaidRequest: {
             /** Format: date-time */
@@ -935,19 +956,22 @@ export interface components {
             minimum_buffer: components["schemas"]["Money"];
             until_payday: components["schemas"]["Money"];
             daily: components["schemas"]["Money"];
+            /** @description Days the money must last */
             days_remaining: number;
             /** @enum {string} */
             risk_level: "healthy" | "attention" | "high";
         };
         RecommendationRequest: {
             expected_income: components["schemas"]["Money"];
-            fixed_bills: components["schemas"]["Money"];
+            /** @description When omitted, the server uses the user's active bills due in the current calendar month. */
+            fixed_bills?: components["schemas"]["Money"];
             debt_payments: components["schemas"]["Money"];
             requested_savings?: components["schemas"]["Money"];
             minimum_buffer: components["schemas"]["Money"];
             dependants?: number;
             /** @enum {string} */
             mode: "conservative" | "balanced" | "flexible";
+            /** @description Keyed by category ID. When omitted, the server weights the user's own expense categories, so allocations are always keyed by category ID. */
             category_weights?: {
                 [key: string]: number;
             };
@@ -994,6 +1018,7 @@ export interface components {
             liquid_balance: components["schemas"]["Money"];
             safe_to_spend_today: components["schemas"]["Money"];
             safe_to_spend_until_payday: components["schemas"]["Money"];
+            /** @description Calendar days from today to the next payday; 1 means tomorrow. */
             days_until_payday: number;
             budget_total: components["schemas"]["Money"];
             budget_used: components["schemas"]["Money"];
@@ -1846,7 +1871,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    acknowledge_shortfall?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Activated budget. */
             200: {
@@ -1857,7 +1889,15 @@ export interface operations {
                     "application/json": components["schemas"]["Budget"];
                 };
             };
-            409: components["responses"]["Error"];
+            /** @description BUDGET_SHORTFALL (with details), or CONFLICT when the period overlaps or the budget is not a draft. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetShortfallError"];
+                };
+            };
         };
     };
     getActiveBudget: {

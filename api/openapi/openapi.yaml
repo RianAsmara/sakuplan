@@ -469,13 +469,30 @@ paths:
     post:
       tags: [Budgets]
       operationId: activateBudget
+      description: >-
+        When the bills due in the period + savings commitment + minimum buffer +
+        allocations exceed the expected income, activation returns 409
+        BUDGET_SHORTFALL with the figures. Send acknowledge_shortfall to
+        activate anyway; the override is audited (BUD-004).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                acknowledge_shortfall: { type: boolean, default: false }
       responses:
         '200':
           description: Activated budget.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Budget' }
-        '409': { $ref: '#/components/responses/Error' }
+        '409':
+          description: BUDGET_SHORTFALL (with details), or CONFLICT when the period overlaps or the budget is not a draft.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetShortfallError' }
   /v1/budgets/active:
     get:
       tags: [Budgets]
@@ -969,6 +986,34 @@ components:
               format: date-time
               nullable: true
               description: due_date of the most recently paid bill_occurrence, or absent if none has ever been paid.
+            next_due_date:
+              type: string
+              format: date
+              description: >-
+                The oldest unpaid due date, in the user's timezone. It is in the
+                past when the bill is overdue. Pay this one next. Absent for an
+                inactive bill.
+    BudgetShortfallError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            request_id: { type: string }
+            details:
+              type: object
+              required: [expected_income, fixed_bills, savings_commitment, minimum_buffer, allocations, shortfall]
+              properties:
+                expected_income: { $ref: '#/components/schemas/Money' }
+                fixed_bills: { $ref: '#/components/schemas/Money' }
+                savings_commitment: { $ref: '#/components/schemas/Money' }
+                minimum_buffer: { $ref: '#/components/schemas/Money' }
+                allocations: { $ref: '#/components/schemas/Money' }
+                shortfall: { $ref: '#/components/schemas/Money' }
     MarkBillPaidRequest:
       type: object
       required: [due_date]
@@ -1031,20 +1076,23 @@ components:
         minimum_buffer: { $ref: '#/components/schemas/Money' }
         until_payday: { $ref: '#/components/schemas/Money' }
         daily: { $ref: '#/components/schemas/Money' }
-        days_remaining: { type: integer }
+        days_remaining: { type: integer, description: Days the money must last, counting both today and payday. The divisor of daily. }
         risk_level: { type: string, enum: [healthy, attention, high] }
     RecommendationRequest:
       type: object
-      required: [expected_income, fixed_bills, debt_payments, minimum_buffer, mode]
+      required: [expected_income, debt_payments, minimum_buffer, mode]
       properties:
         expected_income: { $ref: '#/components/schemas/Money' }
-        fixed_bills: { $ref: '#/components/schemas/Money' }
+        fixed_bills:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: When omitted, the server uses the user's active bills due in the current calendar month.
         debt_payments: { $ref: '#/components/schemas/Money' }
         requested_savings: { $ref: '#/components/schemas/Money' }
         minimum_buffer: { $ref: '#/components/schemas/Money' }
         dependants: { type: integer, minimum: 0 }
         mode: { type: string, enum: [conservative, balanced, flexible] }
         category_weights:
+          description: Keyed by category ID. When omitted, the server weights the user's own expense categories, so allocations are always keyed by category ID.
           type: object
           additionalProperties: { type: integer, minimum: 0 }
         locked_allocations:
@@ -1094,7 +1142,7 @@ components:
         liquid_balance: { $ref: '#/components/schemas/Money' }
         safe_to_spend_today: { $ref: '#/components/schemas/Money' }
         safe_to_spend_until_payday: { $ref: '#/components/schemas/Money' }
-        days_until_payday: { type: integer }
+        days_until_payday: { type: integer, minimum: 1, description: Calendar days from today to the next payday; 1 means tomorrow. }
         budget_total: { $ref: '#/components/schemas/Money' }
         budget_used: { $ref: '#/components/schemas/Money' }
         budget_remaining: { $ref: '#/components/schemas/Money' }
