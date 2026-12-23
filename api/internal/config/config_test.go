@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -79,6 +80,37 @@ func TestLoadAISettings(t *testing.T) {
 			}
 			if tc.ok && tc.baseURL == "" && (cfg.AIBaseURL != "https://ai.sumopod.com/v1" || cfg.AIModel != "gpt-4o-mini") {
 				t.Fatalf("unexpected defaults: %s %s", cfg.AIBaseURL, cfg.AIModel)
+			}
+		})
+	}
+}
+
+func TestLoadTrustedProxies(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://localhost/sakuplan")
+	t.Setenv("JWT_SECRET", "01234567890123456789012345678901")
+	cases := []struct {
+		value string
+		want  []string
+		valid bool
+	}{
+		{"", nil, true},
+		{" 10.0.0.1 , 172.16.0.0/12,", []string{"10.0.0.1", "172.16.0.0/12"}, true},
+		{"2001:DB8:0::1", []string{"2001:db8::1"}, true}, // peers are compared in this form
+		{"::ffff:10.0.0.1", []string{"10.0.0.1"}, true},
+		{"proxy.internal", nil, false},
+		{"10.0.0.0/33", nil, false},
+		{"0.0.0.0/0", nil, false}, // would trust every peer
+		{"::/0", nil, false},
+	}
+	for _, tt := range cases {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("TRUSTED_PROXIES", tt.value)
+			cfg, err := Load()
+			if (err == nil) != tt.valid || !slices.Equal(cfg.TrustedProxies, tt.want) {
+				t.Fatalf("got %v, %v, want %v", cfg.TrustedProxies, err, tt.want)
+			}
+			if tt.valid && cfg.ProxyHeader != "X-Forwarded-For" {
+				t.Fatalf("unexpected header %q", cfg.ProxyHeader)
 			}
 		})
 	}

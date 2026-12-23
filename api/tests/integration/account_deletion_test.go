@@ -41,7 +41,10 @@ func seedFullUser(t *testing.T, store *postgres.Store, clock fixedClock, email s
 	transactions, bills, audits := postgres.NewTransactionRepo(store), postgres.NewBillRepo(store), postgres.NewAuditRepo(store)
 	access, err := security.NewJWTManager(security.JWTConfig{Secret: "01234567890123456789012345678901", Issuer: "sakuplan", Audience: "mobile", TTL: 15 * time.Minute})
 	must(err)
-	auth := application.NewAuthService(users, postgres.NewSessionRepo(store), audits, testkit.Hasher{}, access, security.NewRefreshManager(), ratelimit.NewMemory(5, 15*time.Minute), store, clock, ids, 24*time.Hour)
+	auth, err := application.NewAuthService(users, postgres.NewSessionRepo(store), audits, testkit.Hasher{}, access, security.NewRefreshManager(), ratelimit.NewMemory(5, 15*time.Minute), ratelimit.NewMemory(100, 15*time.Minute), store, clock, ids, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pair, err := auth.Register(ctx, application.RegisterInput{Email: email, Password: "strong-password", DisplayName: "Test", IPAddress: "127.0.0.1", AcceptedTermsVersion: "1", AcceptedPrivacyVersion: "1"})
 	must(err)
 	_, err = auth.Refresh(ctx, pair.RefreshToken, "test", "127.0.0.1")

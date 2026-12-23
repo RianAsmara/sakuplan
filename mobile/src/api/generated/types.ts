@@ -1276,7 +1276,7 @@ export interface operations {
         responses: {
             200: components["responses"]["TokenPair"];
             401: components["responses"]["Error"];
-            /** @description RATE_LIMITED. Five failed attempts per email and client address in 15 minutes. */
+            /** @description RATE_LIMITED. More than 5 attempts per email and client address, or 100 per client address, in 15 minutes. */
             429: {
                 headers: {
                     [name: string]: unknown;

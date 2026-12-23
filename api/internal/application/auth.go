@@ -18,15 +18,22 @@ type AuthService struct {
 	hasher     ports.PasswordHasher
 	access     ports.AccessTokenManager
 	refresh    ports.RefreshTokenManager
-	limiter    ports.AttemptLimiter
+	limiter    ports.AttemptLimiter // per email and address
+	addresses  ports.AttemptLimiter // per address, whatever the email
+	dummyHash  string               // verified when an email is unknown
 	uow        ports.UnitOfWork
 	clock      ports.Clock
 	ids        ports.IDGenerator
 	refreshTTL time.Duration
 }
 
-func NewAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, limiter ports.AttemptLimiter, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, refreshTTL time.Duration) *AuthService {
-	return &AuthService{users: users, sessions: sessions, audits: audits, hasher: hasher, access: access, refresh: refresh, limiter: limiter, uow: uow, clock: clock, ids: ids, refreshTTL: refreshTTL}
+func NewAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, limiter, addresses ports.AttemptLimiter, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, refreshTTL time.Duration) (*AuthService, error) {
+	// Hashed here, so it always has the parameters new passwords get.
+	dummyHash, err := hasher.Hash("no account has this password")
+	if err != nil {
+		return nil, fmt.Errorf("prepare dummy password hash: %w", err)
+	}
+	return &AuthService{users: users, sessions: sessions, audits: audits, hasher: hasher, access: access, refresh: refresh, limiter: limiter, addresses: addresses, dummyHash: dummyHash, uow: uow, clock: clock, ids: ids, refreshTTL: refreshTTL}, nil
 }
 
 type RegisterInput struct {
@@ -78,9 +85,9 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (TokenPair
 	return pair, err
 }
 
-// Login limits attempts per email and client address. The attempt is counted
-// before the account is looked up, so an unknown email runs into the same limit
-// and the limit does not tell which emails exist.
+// Login limits attempts per email and client address, and more loosely per
+// address over all emails. An unknown email runs into the same limits and costs
+// the same password check, so neither tells which emails exist.
 func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, error) {
 	in.Email = domain.NormalizeEmail(in.Email)
 	if in.Email == "" || len(in.Email) > 254 || in.Password == "" || len(in.Password) > 128 {
@@ -88,11 +95,14 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 	}
 	now := s.clock.Now()
 	limitKey := "login:" + in.Email + ":" + in.IPAddress
-	if !s.limiter.Take(limitKey, now) {
+	// A success does not reset the address: with one account of their own, anybody
+	// could then keep guessing at the others.
+	if !s.addresses.Take(in.IPAddress, now) || !s.limiter.Take(limitKey, now) {
 		return TokenPair{}, domain.ErrRateLimited
 	}
 	user, err := s.users.GetByEmail(ctx, in.Email)
 	if errors.Is(err, domain.ErrNotFound) {
+		_ = s.hasher.Verify(s.dummyHash, in.Password) // for its duration only
 		return TokenPair{}, s.denyLogin(ctx, domain.AuditEvent{ActorType: "anonymous", Reason: "unknown_account"}, now)
 	}
 	if err != nil {

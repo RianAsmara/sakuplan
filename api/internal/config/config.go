@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -25,6 +26,8 @@ type Config struct {
 	AIBaseURL       string
 	AIAPIKey        string
 	AIModel         string
+	TrustedProxies  []string
+	ProxyHeader     string
 }
 
 func Load() (Config, error) {
@@ -38,6 +41,7 @@ func Load() (Config, error) {
 		AIBaseURL:   value("AI_BASE_URL", "https://ai.sumopod.com/v1"),
 		AIAPIKey:    strings.TrimSpace(os.Getenv("SUMOPOD_API_KEY")),
 		AIModel:     value("AI_MODEL", "gpt-4o-mini"),
+		ProxyHeader: value("PROXY_HEADER", "X-Forwarded-For"),
 	}
 	var err error
 	if cfg.DBMaxConns, err = int32Value("DB_MAX_CONNS", 10); err != nil {
@@ -53,6 +57,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.DeletionGrace, err = duration("ACCOUNT_DELETION_GRACE", 30*24*time.Hour); err != nil {
+		return Config{}, err
+	}
+	if cfg.TrustedProxies, err = proxyList("TRUSTED_PROXIES"); err != nil {
 		return Config{}, err
 	}
 	// An access token issued before the request could otherwise still write data
@@ -79,6 +86,27 @@ func validAIBaseURL(raw, environment string) bool {
 		return false
 	}
 	return u.Scheme == "https" || (u.Scheme == "http" && environment == "development")
+}
+
+// proxyList reads comma-separated addresses and CIDR ranges. A mistake fails the
+// start, because it would otherwise silently change whose address is believed.
+func proxyList(key string) ([]string, error) {
+	var out []string
+	for item := range strings.SplitSeq(os.Getenv(key), ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(item); err == nil {
+			out = append(out, addr.Unmap().String())
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil || prefix.Bits() == 0 {
+			return nil, fmt.Errorf("%s: %q is not an address or a limited CIDR range", key, item)
+		}
+		out = append(out, prefix.Masked().String())
+	}
+	return out, nil
 }
 
 func value(key, fallback string) string {

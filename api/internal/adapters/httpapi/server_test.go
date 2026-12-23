@@ -44,7 +44,9 @@ type testFixtures struct {
 	Goals        *testkit.Goals
 }
 
-func newTestServer() (*Server, *testFixtures) {
+func newTestServer() (*Server, *testFixtures) { return newProxiedTestServer(ProxyConfig{}) }
+
+func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 	clock := testkit.Clock{Time: time.Date(2026, 7, 24, 4, 0, 0, 0, time.UTC)}
 	ids := &testkit.IDs{}
 	users := testkit.NewUsers()
@@ -61,7 +63,10 @@ func newTestServer() (*Server, *testFixtures) {
 	access := testAccess{}
 
 	audits := &testkit.Audits{}
-	auth := application.NewAuthService(users, sessions, audits, testkit.Hasher{}, access, refresh, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 30*24*time.Hour)
+	auth, err := application.NewAuthService(users, sessions, audits, testkit.Hasher{}, access, refresh, ratelimit.NewMemory(5, 15*time.Minute), ratelimit.NewMemory(100, 15*time.Minute), testkit.UOW{}, clock, ids, 30*24*time.Hour)
+	if err != nil {
+		panic(err)
+	}
 	profileService := application.NewUserService(users, audits, clock, ids)
 	accountService := application.NewAccountService(accounts, clock, ids)
 	categoryService := application.NewCategoryService(categories, clock, ids)
@@ -86,7 +91,7 @@ func newTestServer() (*Server, *testFixtures) {
 		Recommendations: recommendationService,
 		Reporting:       reportingService,
 		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),
-	}, access, ids, clock, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, access, ids, clock, nil, proxies, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return server, &testFixtures{Users: users, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals}
 }
 

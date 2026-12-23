@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sakuplan/api/internal/adapters/ratelimit"
+	"github.com/sakuplan/api/internal/adapters/security"
 	"github.com/sakuplan/api/internal/application"
 	"github.com/sakuplan/api/internal/domain"
 	"github.com/sakuplan/api/internal/testkit"
@@ -18,7 +19,10 @@ func loginFixture() (*application.AuthService, *testkit.Users, *testkit.Audits, 
 	clock := &testkit.Clock{Time: time.Date(2026, 7, 24, 10, 0, 0, 0, time.UTC)}
 	users, audits := testkit.NewUsers(), &testkit.Audits{}
 	users.ByID["u1"] = domain.User{ID: "u1", Email: "rian@example.com", PasswordHash: "hash:right", Status: domain.UserStatusActive}
-	svc := application.NewAuthService(users, testkit.NewSessions(), audits, testkit.Hasher{}, testkit.Access{}, &testkit.Refresh{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, time.Hour)
+	svc, err := application.NewAuthService(users, testkit.NewSessions(), audits, testkit.Hasher{}, testkit.Access{}, &testkit.Refresh{}, ratelimit.NewMemory(5, 15*time.Minute), ratelimit.NewMemory(20, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, time.Hour)
+	if err != nil {
+		panic(err)
+	}
 	return svc, users, audits, clock
 }
 
@@ -87,12 +91,84 @@ func TestLoginLimitsPasswordGuesses(t *testing.T) {
 	})
 }
 
+// One address may not try many emails either, and logging in to an account of its
+// own must not give it a fresh budget.
+func TestLoginLimitsAnAddressAcrossEmails(t *testing.T) {
+	svc, _, _, clock := loginFixture() // 20 attempts per address
+	login := func(email, password, ip string) error {
+		_, err := svc.Login(context.Background(), application.LoginInput{Email: email, Password: password, IPAddress: ip})
+		return err
+	}
+	for i := range 19 {
+		if err := login(fmt.Sprintf("guess%d@example.com", i), "wrong", "10.0.0.1"); !errors.Is(err, domain.ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: got %v, want invalid credentials", i+1, err)
+		}
+	}
+	if err := login("rian@example.com", "right", "10.0.0.1"); err != nil {
+		t.Fatalf("attempt 20: %v", err)
+	}
+	if err := login("rian@example.com", "right", "10.0.0.1"); !errors.Is(err, domain.ErrRateLimited) {
+		t.Fatalf("attempt 21: got %v, want rate limited", err)
+	}
+	if err := login("rian@example.com", "right", "10.0.0.2"); err != nil {
+		t.Fatalf("another address: %v", err)
+	}
+	clock.Time = clock.Time.Add(15 * time.Minute)
+	if err := login("rian@example.com", "right", "10.0.0.1"); err != nil {
+		t.Fatalf("after the window: %v", err)
+	}
+}
+
+// countingHasher is the real hasher, with small parameters, and a record of the
+// hashes it was asked to verify.
+type countingHasher struct {
+	*security.Argon2Hasher
+	verified []string
+}
+
+func (h *countingHasher) Verify(encoded, password string) error {
+	h.verified = append(h.verified, encoded)
+	return h.Argon2Hasher.Verify(encoded, password)
+}
+
+// An unknown email must cost the same password check as a known one, otherwise
+// the response time tells which emails exist.
+func TestLoginDoesTheSameWorkForAnUnknownEmail(t *testing.T) {
+	hasher := &countingHasher{Argon2Hasher: security.NewArgon2Hasher(security.Argon2Config{Memory: 64, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32})}
+	hash, err := hasher.Hash("right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := testkit.NewUsers()
+	users.ByID["u1"] = domain.User{ID: "u1", Email: "rian@example.com", PasswordHash: hash, Status: domain.UserStatusActive}
+	svc, err := application.NewAuthService(users, testkit.NewSessions(), &testkit.Audits{}, hasher, testkit.Access{}, &testkit.Refresh{}, ratelimit.NewMemory(5, time.Minute), ratelimit.NewMemory(5, time.Minute), testkit.UOW{}, testkit.Clock{}, &testkit.IDs{}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, email := range []string{"rian@example.com", "nobody@example.com"} {
+		if _, err = svc.Login(context.Background(), application.LoginInput{Email: email, Password: "wrong"}); !errors.Is(err, domain.ErrInvalidCredentials) {
+			t.Fatalf("%s: got %v, want invalid credentials", email, err)
+		}
+	}
+	if len(hasher.verified) != 2 {
+		t.Fatalf("got %d password checks for two logins", len(hasher.verified))
+	}
+	// $argon2id$v=19$m=64,t=1,p=1$salt$key: all but salt and key must match.
+	known, unknown := strings.Split(hasher.verified[0], "$"), strings.Split(hasher.verified[1], "$")
+	if len(unknown) != 6 || strings.Join(known[:4], "$") != strings.Join(unknown[:4], "$") || len(known[4]) != len(unknown[4]) || len(known[5]) != len(unknown[5]) {
+		t.Fatalf("different work: %s and %s", hasher.verified[0], hasher.verified[1])
+	}
+}
+
 func authFixture() (*application.AuthService, *testkit.Users, *testkit.Sessions, *testkit.Refresh, testkit.Clock) {
 	clock := testkit.Clock{Time: time.Date(2026, 7, 24, 10, 0, 0, 0, time.UTC)}
 	users := testkit.NewUsers()
 	sessions := testkit.NewSessions()
 	refresh := &testkit.Refresh{}
-	svc := application.NewAuthService(users, sessions, &testkit.Audits{}, testkit.Hasher{}, testkit.Access{}, refresh, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, 30*24*time.Hour)
+	svc, err := application.NewAuthService(users, sessions, &testkit.Audits{}, testkit.Hasher{}, testkit.Access{}, refresh, ratelimit.NewMemory(5, 15*time.Minute), ratelimit.NewMemory(20, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, 30*24*time.Hour)
+	if err != nil {
+		panic(err)
+	}
 	return svc, users, sessions, refresh, clock
 }
 

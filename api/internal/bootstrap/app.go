@@ -67,10 +67,12 @@ func coreProviders() fx.Option {
 	)
 }
 
-func New() *fx.App {
-	return fx.New(
+func New() *fx.App { return fx.New(httpServer()) }
+
+func httpServer() fx.Option {
+	return fx.Options(
 		coreProviders(),
-		fx.Provide(newHTTPServices, httpapi.NewServer),
+		fx.Provide(newHTTPServices, newProxyConfig, httpapi.NewServer),
 		fx.Invoke(runHTTPServer),
 	)
 }
@@ -106,8 +108,10 @@ func newJWTManager(cfg config.Config) (ports.AccessTokenManager, error) {
 // service gets its own, so their keys cannot collide.
 func newPasswordLimiter() ports.AttemptLimiter { return ratelimit.NewMemory(5, 15*time.Minute) }
 
-func newAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) *application.AuthService {
-	return application.NewAuthService(users, sessions, audits, hasher, access, refresh, newPasswordLimiter(), uow, clock, ids, cfg.RefreshTTL)
+func newAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) (*application.AuthService, error) {
+	// Mobile networks put many users behind one address, so its limit is wide.
+	addresses := ratelimit.NewMemory(100, 15*time.Minute)
+	return application.NewAuthService(users, sessions, audits, hasher, access, refresh, newPasswordLimiter(), addresses, uow, clock, ids, cfg.RefreshTTL)
 }
 
 func newAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) *application.AccountDeletionService {
@@ -116,6 +120,10 @@ func newAccountDeletionService(users domain.UserRepository, sessions domain.Sess
 
 func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService, notifications *application.NotificationService, suggestions *application.SuggestionService) httpapi.Services {
 	return httpapi.Services{Auth: auth, Profiles: profiles, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals, Planning: planning, Recommendations: recommendations, Reporting: reporting, Deletion: deletion, Notifications: notifications, Suggestions: suggestions}
+}
+
+func newProxyConfig(cfg config.Config) httpapi.ProxyConfig {
+	return httpapi.ProxyConfig{Trusted: cfg.TrustedProxies, Header: cfg.ProxyHeader}
 }
 
 func runHTTPServer(lc fx.Lifecycle, server *httpapi.Server, cfg config.Config, logger *slog.Logger) {

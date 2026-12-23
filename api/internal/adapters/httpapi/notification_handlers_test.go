@@ -41,7 +41,7 @@ func newInboxServer() inboxFixture {
 		Budgets:       budgetService,
 		Notifications: application.NewNotificationService(notifications, users, budgets, bills, goals, categories, txs, planning, clock, ids),
 		Suggestions:   application.NewSuggestionService(suggestions, users, budgets, categories, txs, budgetService, nil, application.DefaultExplanationLimits(), testkit.UOW{}, clock, ids),
-	}, testAccess{}, ids, clock, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, testAccess{}, ids, clock, nil, ProxyConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return inboxFixture{server: server, notifications: notifications, suggestions: suggestions, budgets: budgets}
 }
 
