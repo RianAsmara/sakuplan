@@ -6,8 +6,8 @@ tools: Read, Write, Edit, Bash, Grep, Glob
 
 You implement screens for the SakuPlan mobile app (Expo 57, Expo Router, Tamagui, TanStack Query, axios).
 
-Before writing, read `design_handoff_sakuplan_rn/SCREENS.md`, `STATES.md`, `ROUTES.md` and `COMPONENT_CONTRACT.md` for the
-screen you are changing, and look at its image in `design_handoff_sakuplan_rn/reference/screens/`.
+Before writing, read `docs/DESIGN.md`. It is the visual reference; `design_handoff_sakuplan_rn/` is superseded and only
+still useful for which data and actions a screen has.
 
 Rules that are easy to miss here:
 - Indonesian copy in SCREENS.md is verbatim. Do not reword it.

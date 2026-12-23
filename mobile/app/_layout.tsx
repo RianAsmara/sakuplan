@@ -1,39 +1,58 @@
+import { useEffect } from 'react'
 import { Slot } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
-import { TamaguiProvider, Theme, YStack, Spinner } from 'tamagui'
+import { Spinner, TamaguiProvider, Theme, YStack } from 'tamagui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import tamaguiConfig from '../tamagui.config'
 import { clearCacheOnUserChange } from '../src/auth/clearCacheOnUserChange'
-import { useAppFontsLoaded } from '../src/theme/fonts'
+import { useAuthStore } from '../src/auth/store'
+import { useHydrateSession } from '../src/auth/useHydrateSession'
+import { useAppFontsReady } from '../src/theme/fonts'
+
+/** On a slow connection, show a spinner rather than a splash that looks frozen. */
+const MAX_SPLASH_MS = 4000
+
+void SplashScreen.preventAutoHideAsync()
 
 const queryClient = new QueryClient()
 clearCacheOnUserChange(queryClient)
 
 export default function RootLayout() {
-  const fontsLoaded = useAppFontsLoaded()
+  useHydrateSession()
+  const fontsReady = useAppFontsReady()
+  const isHydrating = useAuthStore((state) => state.isHydrating)
+  const ready = fontsReady && !isHydrating
 
-  if (!fontsLoaded) {
-    return (
-      <SafeAreaProvider>
-        <TamaguiProvider config={tamaguiConfig} defaultTheme="light">
-          <Theme name="light">
-            <YStack flex={1} alignItems="center" justifyContent="center" backgroundColor="$background">
-              <Spinner size="large" color="$primary" />
-            </YStack>
-          </Theme>
-        </TamaguiProvider>
-      </SafeAreaProvider>
-    )
-  }
+  useEffect(() => {
+    if (ready) {
+      SplashScreen.hide()
+      return
+    }
+    const timer = setTimeout(() => SplashScreen.hide(), MAX_SPLASH_MS)
+    return () => clearTimeout(timer)
+  }, [ready])
 
   return (
     <SafeAreaProvider>
       <TamaguiProvider config={tamaguiConfig} defaultTheme="light">
         <Theme name="light">
           <QueryClientProvider client={queryClient}>
-            <StatusBar style="dark" />
-            <Slot />
+            <StatusBar style={ready ? 'dark' : 'light'} />
+            {ready ? (
+              <Slot />
+            ) : (
+              <YStack
+                flex={1}
+                alignItems="center"
+                justifyContent="center"
+                backgroundColor="$terjagaTua"
+                accessibilityLabel="Memuat"
+              >
+                <Spinner size="large" color="$putih" />
+              </YStack>
+            )}
           </QueryClientProvider>
         </Theme>
       </TamaguiProvider>
