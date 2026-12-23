@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -433,6 +434,25 @@ func (r *Budgets) Get(_ context.Context, u, id string) (domain.BudgetPeriod, err
 	if !ok || b.UserID != u {
 		return domain.BudgetPeriod{}, domain.ErrNotFound
 	}
+	return b, nil
+}
+func (r *Budgets) GetForUpdate(ctx context.Context, u, id string) (domain.BudgetPeriod, error) {
+	return r.Get(ctx, u, id)
+}
+func (r *Budgets) SetAllocation(ctx context.Context, u string, a domain.BudgetAllocation, at time.Time) (domain.BudgetPeriod, error) {
+	b, err := r.Get(ctx, u, a.BudgetPeriodID)
+	if err != nil || b.Status == domain.BudgetClosed {
+		return domain.BudgetPeriod{}, domain.ErrConflict
+	}
+	b.Allocations = slices.Clone(b.Allocations)
+	if i := slices.IndexFunc(b.Allocations, func(v domain.BudgetAllocation) bool { return v.CategoryID == a.CategoryID }); i >= 0 {
+		b.Allocations[i].Amount = a.Amount
+	} else {
+		b.Allocations = append(b.Allocations, a)
+	}
+	sort.Slice(b.Allocations, func(i, j int) bool { return b.Allocations[i].CategoryID < b.Allocations[j].CategoryID })
+	b.UpdatedAt = at
+	r.ByID[b.ID] = b
 	return b, nil
 }
 func (r *Budgets) GetActive(_ context.Context, u string, at time.Time) (domain.BudgetPeriod, error) {

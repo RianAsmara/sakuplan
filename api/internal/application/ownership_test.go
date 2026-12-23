@@ -22,7 +22,7 @@ func TestAccountRejectsUnknownType(t *testing.T) {
 func TestBudgetRejectsAnotherUsersCategory(t *testing.T) {
 	categories := testkit.NewCategories()
 	_, _ = categories.Create(context.Background(), domain.Category{ID: "private-category", UserID: "u2", Kind: domain.CategoryExpense})
-	svc := application.NewBudgetService(testkit.NewBudgets(), categories, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
+	svc := application.NewBudgetService(testkit.NewBudgets(), categories, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
 	_, err := svc.CreateDraft(context.Background(), "u1", application.CreateBudgetInput{
 		StartDate:      time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
 		EndDate:        time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC),

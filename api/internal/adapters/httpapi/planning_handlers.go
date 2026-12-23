@@ -44,6 +44,23 @@ func (s *Server) activeBudget(c fiber.Ctx) error {
 	return c.JSON(mapBudget(v))
 }
 
+type setBudgetAllocationRequest struct {
+	Amount *domain.Money `json:"amount"`
+}
+
+func (s *Server) setBudgetAllocation(c fiber.Ctx) error {
+	var req setBudgetAllocationRequest
+	// A missing amount must not be read as zero, which would clear the allocation.
+	if err := c.Bind().Body(&req); err != nil || req.Amount == nil {
+		return domain.ErrInvalidInput
+	}
+	v, err := s.svc.Budgets.SetAllocation(c, userID(c), c.Params("id"), c.Params("category_id"), *req.Amount)
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapBudget(v))
+}
+
 type createBillRequest struct {
 	Name         string               `json:"name"`
 	Amount       domain.Money         `json:"amount"`

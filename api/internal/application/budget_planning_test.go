@@ -16,7 +16,7 @@ func TestBudgetRejectsOverAllocation(t *testing.T) {
 	repo := testkit.NewBudgets()
 	categories := testkit.NewCategories()
 	_, _ = categories.Create(context.Background(), domain.Category{ID: "food", Kind: domain.CategoryExpense, IsDefault: true})
-	svc := application.NewBudgetService(repo, categories, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
+	svc := application.NewBudgetService(repo, categories, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
 	_, err := svc.CreateDraft(context.Background(), "u1", application.CreateBudgetInput{StartDate: time.Now(), EndDate: time.Now().AddDate(0, 1, 0), ExpectedIncome: 1000, SavingsCommitment: 300, MinimumBuffer: 200, Allocations: map[string]domain.Money{"food": 600}})
 	if !errors.Is(err, domain.ErrBudgetOverallocated) {
 		t.Fatalf("expected overallocated, got %v", err)
@@ -107,7 +107,7 @@ func TestBudgetActivationRevalidatesArchivedCategory(t *testing.T) {
 	categories := testkit.NewCategories()
 	_, _ = categories.Create(context.Background(), domain.Category{ID: "food", UserID: "u1", Kind: domain.CategoryExpense})
 	now := time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC)
-	svc := application.NewBudgetService(repo, categories, testkit.Clock{Time: now}, &testkit.IDs{})
+	svc := application.NewBudgetService(repo, categories, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
 
 	budget, err := svc.CreateDraft(context.Background(), "u1", application.CreateBudgetInput{
 		StartDate:      now,
@@ -128,7 +128,7 @@ func TestBudgetActivationRevalidatesArchivedCategory(t *testing.T) {
 
 func TestBudgetRejectsOverflowingAllocationTotal(t *testing.T) {
 	repo := testkit.NewBudgets()
-	svc := application.NewBudgetService(repo, testkit.NewCategories(), testkit.Clock{Time: time.Now()}, &testkit.IDs{})
+	svc := application.NewBudgetService(repo, testkit.NewCategories(), &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
 	_, err := svc.CreateDraft(context.Background(), "u1", application.CreateBudgetInput{
 		StartDate:         time.Now(),
 		EndDate:           time.Now().AddDate(0, 1, 0),

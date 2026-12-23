@@ -106,6 +106,7 @@ func (s *Server) routes() {
 	secured.Post("/budgets", s.createBudget)
 	secured.Post("/budgets/:id/activate", s.activateBudget)
 	secured.Get("/budgets/active", s.activeBudget)
+	secured.Put("/budgets/:id/allocations/:category_id", s.setBudgetAllocation)
 
 	secured.Get("/bills", s.listBills)
 	secured.Post("/bills", s.createBill)

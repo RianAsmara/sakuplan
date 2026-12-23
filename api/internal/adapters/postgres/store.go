@@ -35,8 +35,15 @@ func (s *Store) inTransaction(ctx context.Context) bool {
 	return ok
 }
 
+// WithinTransaction runs fn in a transaction. Called inside another one it
+// joins it through a savepoint, so a failing fn undoes only its own changes and
+// the outer transaction decides whether anything is committed.
 func (s *Store) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	begin := s.pool.Begin
+	if outer, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
+		begin = outer.Begin
+	}
+	tx, err := begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -415,6 +422,26 @@ func (s *Store) getBudget(ctx context.Context, clause string, args ...any) (doma
 }
 func (s *Store) GetBudget(ctx context.Context, u, id string) (domain.BudgetPeriod, error) {
 	return s.getBudget(ctx, `id=$1 AND user_id=$2`, id, u)
+}
+func (s *Store) GetBudgetForUpdate(ctx context.Context, u, id string) (domain.BudgetPeriod, error) {
+	return s.getBudget(ctx, `id=$1 AND user_id=$2 FOR UPDATE`, id, u)
+}
+func (s *Store) SetBudgetAllocation(ctx context.Context, u string, a domain.BudgetAllocation, at time.Time) (domain.BudgetPeriod, error) {
+	set := func(txctx context.Context) error {
+		tag, err := s.db(txctx).Exec(txctx, `UPDATE budget_periods SET updated_at=$3 WHERE id=$1 AND user_id=$2 AND status <> 'closed'`, a.BudgetPeriodID, u, at)
+		if err != nil {
+			return mapError(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrConflict
+		}
+		_, err = s.db(txctx).Exec(txctx, `INSERT INTO budget_allocations(id,budget_period_id,category_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT (budget_period_id,category_id) DO UPDATE SET amount=EXCLUDED.amount`, a.ID, a.BudgetPeriodID, a.CategoryID, a.Amount)
+		return mapError(err)
+	}
+	if err := s.WithinTransaction(ctx, set); err != nil {
+		return domain.BudgetPeriod{}, err
+	}
+	return s.GetBudget(ctx, u, a.BudgetPeriodID)
 }
 func (s *Store) GetActiveBudget(ctx context.Context, u string, at time.Time) (domain.BudgetPeriod, error) {
 	return s.getBudget(ctx, `user_id=$1 AND status='active' AND start_date <= $2::date AND end_date >= $2::date ORDER BY created_at DESC LIMIT 1`, u, at)

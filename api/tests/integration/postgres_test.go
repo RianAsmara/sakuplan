@@ -125,7 +125,7 @@ func TestPostgresLedgerAndBudgetConstraints(t *testing.T) {
 	user := createUser(t, users, ids, now)
 	accountService := application.NewAccountService(accounts, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, store, clock, ids)
-	budgetService := application.NewBudgetService(budgets, categories, clock, ids)
+	budgetService := application.NewBudgetService(budgets, categories, postgres.NewAuditRepo(store), store, clock, ids)
 
 	cash, err := accountService.Create(ctx, user.ID, application.CreateAccountInput{
 		Name:           "Cash",
@@ -228,7 +228,7 @@ func TestPostgresReportingQueries(t *testing.T) {
 	user := createUser(t, users, ids, now)
 	accountService := application.NewAccountService(accounts, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, store, clock, ids)
-	budgetService := application.NewBudgetService(budgets, categories, clock, ids)
+	budgetService := application.NewBudgetService(budgets, categories, postgres.NewAuditRepo(store), store, clock, ids)
 
 	cash, err := accountService.Create(ctx, user.ID, application.CreateAccountInput{
 		Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 5_000_000, Spendable: true,

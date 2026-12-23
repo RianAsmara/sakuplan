@@ -53,6 +53,9 @@ type TransactionRepository interface {
 type BudgetRepository interface {
 	Create(context.Context, BudgetPeriod) (BudgetPeriod, error)
 	Get(context.Context, string, string) (BudgetPeriod, error)
+	// GetForUpdate locks the budget until the surrounding unit of work ends.
+	GetForUpdate(context.Context, string, string) (BudgetPeriod, error)
+	SetAllocation(context.Context, string, BudgetAllocation, time.Time) (BudgetPeriod, error)
 	GetActive(context.Context, string, time.Time) (BudgetPeriod, error)
 	Activate(context.Context, string, string, time.Time) (BudgetPeriod, error)
 	ReplaceAllocations(context.Context, string, string, []BudgetAllocation, time.Time) (BudgetPeriod, error)

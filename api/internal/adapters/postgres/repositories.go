@@ -126,6 +126,12 @@ func (r *BudgetRepo) Create(c context.Context, v domain.BudgetPeriod) (domain.Bu
 func (r *BudgetRepo) Get(c context.Context, u, id string) (domain.BudgetPeriod, error) {
 	return r.s.GetBudget(c, u, id)
 }
+func (r *BudgetRepo) GetForUpdate(c context.Context, u, id string) (domain.BudgetPeriod, error) {
+	return r.s.GetBudgetForUpdate(c, u, id)
+}
+func (r *BudgetRepo) SetAllocation(c context.Context, u string, a domain.BudgetAllocation, t time.Time) (domain.BudgetPeriod, error) {
+	return r.s.SetBudgetAllocation(c, u, a, t)
+}
 func (r *BudgetRepo) GetActive(c context.Context, u string, t time.Time) (domain.BudgetPeriod, error) {
 	return r.s.GetActiveBudget(c, u, t)
 }
