@@ -1,6 +1,27 @@
 # CLAUDE.md — implementation brief for SakuPlan (React Native + Tamagui)
 
-Read this first, then `DESIGN_TOKENS.md`, then `SCREENS.md`. Work screen by screen.
+## Read in this order, and keep three of them open while you work
+
+| File | What it settles |
+| --- | --- |
+| **ROUTES.md** | The complete list of screens. **Creating a route not on it is a defect.** |
+| **COMPONENT_CONTRACT.md** | What to import. Anything listed there is written — never reimplement it. |
+| **LAYOUT_TREES.md** | The node-by-node structure of each screen. Match nesting and order. |
+| **STATES.md** | Every conditional state, and how to force each one. A happy-path screen is not done. |
+| DESIGN_TOKENS.md | Colors, type scale, spacing. |
+| SCREENS.md | Full prose spec per screen, with verbatim copy. |
+
+Workflow per screen: open its LAYOUT_TREES tree and its SCREENS section side by side → compose it
+from COMPONENT_CONTRACT imports only → walk its STATES rows and force each one → run
+`node scripts/check-design.mjs`. Do not start the next screen until that passes.
+
+### Three failure modes this handoff exists to prevent
+
+1. **Inventing screens.** ROUTES.md is closed. If something seems missing, stop and ask.
+2. **Rebuilding what exists.** If you are writing `styled(...)` or a `<View style={{…}}>` inside a
+   screen file, you are duplicating a primitive. Screens hold composition and conditionals only.
+3. **Skipping conditional states.** Negative safe-to-spend, over-budget, the four bill branches,
+   read/unread, empty AI list, AI consent off. Each one is specified; each one must be shown.
 
 ## What you are doing
 
@@ -48,7 +69,9 @@ The two ★ files are the pattern. Build the remaining 11 screens the same way.
    safety buffer `Rp500.000` · safe-until-payday `Rp1.190.000` · days to payday `21` ·
    safe-today `Rp56.667`. Home therefore shows the **positive** treatment plus one overdue
    bill (Iuran RT) and one blown budget (Hiburan) in "Perlu perhatian".
-3. Routing shell: 5 tabs + 8 detail routes outside the tabs group + `(onboarding)` + `(auth)`.
+3. Routing shell: exactly the files in **ROUTES.md** — 5 tabs + 8 detail routes outside the tabs
+   group + `(onboarding)` + `(auth)`. Copy `scripts/check-design.mjs` in at the same time and run
+   it; it enforces the manifest.
 4. Primitives, `DashedBox`, `ProgressBar`, the two headers, the tab bar.
 5. Screens, in this order: Beranda → Transaksi → Anggaran → Laporan → Lainnya → the 8 detail
    screens → onboarding → auth. Beranda and safe-to-spend are already written.

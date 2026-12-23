@@ -34,9 +34,15 @@ series, and the hardcoded source account (`BCA`) for bill payments and goal cont
 
 ## Where to start
 
-**Read `CLAUDE.md`.** It is the implementation brief — order of work, non-negotiable rules,
-dependency list, expected test values, and the list of things the prototype fakes that need a
-product decision. Then `DESIGN_TOKENS.md` for values, then `SCREENS.md` for per-screen specs.
+**If you are the developer driving Claude Code: read `PROMPTS.md` first.** It has the exact
+messages to send, one per screen, and how to correct drift by citing a doc instead of
+re-describing the design.
+
+**If you are the implementer: read `CLAUDE.md`.** It is the implementation brief — order of work,
+non-negotiable rules, dependency list, expected test values, and the list of things the prototype
+fakes that need a product decision. Then `ROUTES.md`, `COMPONENT_CONTRACT.md`, `LAYOUT_TREES.md`
+and `STATES.md` — keep those four open while you work. `DESIGN_TOKENS.md` and `SCREENS.md` are
+lookup references.
 
 `code/` is a working skeleton: Tamagui config, the extracted logic, a store, the shared
 primitives, and **two fully converted reference screens** — Beranda (`app/(tabs)/index.tsx`) and
@@ -49,10 +55,10 @@ the bleeding header.
 | # | Screen | Route | Kind |
 | --- | --- | --- | --- |
 | 1 | Beranda | `(tabs)/index` | tab — **converted** |
-| 2 | Transaksi | `(tabs)/transactions` | tab |
-| 3 | Anggaran | `(tabs)/budgets` | tab |
-| 4 | Laporan | `(tabs)/reports` | tab |
-| 5 | Lainnya | `(tabs)/more` | tab |
+| 2 | Transaksi | `(tabs)/transaksi` | tab |
+| 3 | Anggaran | `(tabs)/anggaran` | tab |
+| 4 | Laporan | `(tabs)/laporan` | tab |
+| 5 | Lainnya | `(tabs)/lainnya` | tab |
 | 6 | Akun & saldo | `accounts` | detail |
 | 7 | Tagihan berulang | `bills` | detail |
 | 8 | Target tabungan | `goals` | detail |
@@ -64,7 +70,8 @@ the bleeding header.
 | — | Onboarding (4 steps) | `(onboarding)` | flow, outside the tab shell |
 | — | Login / Register | `(auth)` | flow, outside the tab shell |
 
-Full specs — layout, exact type, exact colors, verbatim copy, states — in `SCREENS.md`.
+This table is closed — see `ROUTES.md`. Full specs in `SCREENS.md`; structure in
+`LAYOUT_TREES.md`; conditional states in `STATES.md`.
 
 ## Interactions & behavior
 
@@ -129,8 +136,15 @@ There is no photography or illustration in the design.
 ```
 README.md            ← you are here
 CLAUDE.md            Implementation brief. Read this next.
+PROMPTS.md           The exact messages to send Claude Code, screen by screen.
+ROUTES.md            The closed route manifest. Creating a screen not on it is a defect.
+COMPONENT_CONTRACT.md What to import for every need; what never to hand-write.
+LAYOUT_TREES.md      Node-by-node structure of all 13 screens + both flows.
+STATES.md            Every conditional state, and how to force each one to check it.
 DESIGN_TOKENS.md     Every color, type spec, space, radius and border in the design.
 SCREENS.md           All 13 screens + both flows, specified component-by-component.
+scripts/
+  check-design.mjs   Mechanical contract checks. Run after every screen.
 code/                Working skeleton: config, extracted logic, primitives, 2 converted screens.
 reference/
   SakuPlan.dc.html   The HTML prototype. Design reference only — do not port directly.
