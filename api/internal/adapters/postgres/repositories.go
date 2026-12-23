@@ -173,12 +173,6 @@ func (r *BillRepo) List(c context.Context, u string, a bool) ([]domain.Recurring
 func (r *BillRepo) Update(c context.Context, v domain.RecurringBill) (domain.RecurringBill, error) {
 	return r.s.UpdateBill(c, v)
 }
-func (r *BillRepo) UpcomingTotal(c context.Context, u string, f, t time.Time) (domain.Money, error) {
-	return r.s.UpcomingBillsTotal(c, u, f, t)
-}
-func (r *BillRepo) NextDue(c context.Context, u string, f, t time.Time) (domain.RecurringBill, time.Time, error) {
-	return r.s.NextDueBill(c, u, f, t)
-}
 func (r *BillRepo) AddOccurrence(c context.Context, v domain.BillOccurrence) (domain.BillOccurrence, error) {
 	return r.s.AddBillOccurrence(c, v)
 }
@@ -210,8 +204,11 @@ func (r *GoalRepo) GetContributionByTransactionID(c context.Context, u, id strin
 func (r *GoalRepo) ContributedTotal(c context.Context, u, id string) (domain.Money, error) {
 	return r.s.GoalContributedTotal(c, u, id)
 }
-func (r *GoalRepo) RemainingMonthlyCommitment(c context.Context, u string, t time.Time) (domain.Money, error) {
-	return r.s.RemainingGoalCommitment(c, u, t)
+func (r *GoalRepo) ContributedBetween(c context.Context, u string, start, end time.Time) (domain.Money, error) {
+	return r.s.GoalContributedBetween(c, u, start, end)
+}
+func (r *GoalRepo) RemainingCommitment(c context.Context, u string, start, end time.Time) (domain.Money, error) {
+	return r.s.RemainingGoalCommitment(c, u, start, end)
 }
 
 type AuditRepo struct{ s *Store }

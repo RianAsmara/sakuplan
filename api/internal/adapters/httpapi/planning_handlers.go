@@ -71,25 +71,41 @@ type createBillRequest struct {
 	ReminderDays int                  `json:"reminder_days"`
 }
 
+func (s *Server) userLocation(c fiber.Ctx) (*time.Location, error) {
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return nil, err
+	}
+	return time.LoadLocation(u.Timezone)
+}
+
 func (s *Server) createBill(c fiber.Ctx) error {
 	var req createBillRequest
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
+	location, err := s.userLocation(c)
+	if err != nil {
+		return err
+	}
 	v, err := s.svc.Bills.Create(c, userID(c), domain.RecurringBill{Name: req.Name, Amount: req.Amount, DueDay: req.DueDay, Frequency: req.Frequency, CategoryID: req.CategoryID, AccountID: req.AccountID, ReminderDays: req.ReminderDays})
 	if err != nil {
 		return err
 	}
-	return c.Status(fiber.StatusCreated).JSON(mapBill(v))
+	return c.Status(fiber.StatusCreated).JSON(mapBill(v, location))
 }
 func (s *Server) listBills(c fiber.Ctx) error {
+	location, err := s.userLocation(c)
+	if err != nil {
+		return err
+	}
 	items, err := s.svc.Bills.List(c, userID(c), !boolQuery(c, "include_inactive"))
 	if err != nil {
 		return err
 	}
 	out := make([]billResponse, 0, len(items))
 	for _, item := range items {
-		out = append(out, mapBill(item))
+		out = append(out, mapBill(item, location))
 	}
 	return c.JSON(fiber.Map{"data": out})
 }

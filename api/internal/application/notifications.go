@@ -125,7 +125,7 @@ func (s *NotificationService) ScanUser(ctx context.Context, userID string, at ti
 	if err != nil {
 		return err
 	}
-	scan := userScan{user: user, now: now, today: calendarDate(now)}
+	scan := userScan{user: user, now: now, today: domain.CalendarDate(now)}
 	rules := []struct {
 		enabled bool
 		run     func(context.Context, userScan) error
@@ -158,7 +158,10 @@ func (s *NotificationService) scanBills(ctx context.Context, scan userScan) erro
 		return err
 	}
 	for _, bill := range bills {
-		for _, due := range unpaidDueDates(bill, scan.today, scan.today.AddDate(0, 0, bill.ReminderDays)) {
+		for _, due := range bill.UnpaidOccurrences(scan.today.AddDate(0, 0, bill.ReminderDays), scan.now.Location()) {
+			if due.Before(scan.today) {
+				continue // the reminder is for what is about to be due
+			}
 			message := fmt.Sprintf("Tagihan %s sebesar %s jatuh tempo pada %s.", bill.Name, formatRupiah(bill.Amount), formatIndonesianDate(due))
 			if err := s.notify(ctx, scan, domain.NotificationBillReminder, bill.ID+":"+due.Format(time.DateOnly), message); err != nil {
 				return err
@@ -166,24 +169,6 @@ func (s *NotificationService) scanBills(ctx context.Context, scan userScan) erro
 		}
 	}
 	return nil
-}
-
-// unpaidDueDates lists a monthly bill's due dates from first to last inclusive
-// (calendar dates) that are after its last paid due date. Bills can only be
-// created as monthly, so other frequencies have no schedule here.
-func unpaidDueDates(bill domain.RecurringBill, first, last time.Time) []time.Time {
-	if bill.Frequency != domain.BillMonthly {
-		return nil
-	}
-	var out []time.Time
-	for month := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, time.UTC); !month.After(last); month = month.AddDate(0, 1, 0) {
-		due := dateWithClampedDay(month.Year(), month.Month(), bill.DueDay, time.UTC)
-		paid := bill.LastPaidDueDate != nil && !due.After(calendarDate(*bill.LastPaidDueDate))
-		if !paid && !due.Before(first) && !due.After(last) {
-			out = append(out, due)
-		}
-	}
-	return out
 }
 
 func (s *NotificationService) scanBudget(ctx context.Context, scan userScan, prefs domain.NotificationPreferences) error {
@@ -194,8 +179,8 @@ func (s *NotificationService) scanBudget(ctx context.Context, scan userScan, pre
 	if err != nil {
 		return err
 	}
-	location := scan.now.Location()
-	spent, err := s.transactions.SpentByCategory(ctx, scan.user.ID, startOfDateIn(budget.StartDate, location), startOfDateIn(budget.EndDate.AddDate(0, 0, 1), location))
+	start, end := datesIn(budget.StartDate, budget.EndDate, scan.now.Location())
+	spent, err := s.transactions.SpentByCategory(ctx, scan.user.ID, start, end)
 	if err != nil {
 		return err
 	}
@@ -244,15 +229,13 @@ func (s *NotificationService) categoryNames(ctx context.Context, userID string) 
 // SafeToSpend works from the current balance, which today's expenses already
 // lowered, so its Daily shrinks as the user spends. The rule undoes that:
 //
-//	before = liquid - unpaid bills - remaining savings - buffer + today's expenses paid from liquid accounts
+//	before = safe until payday + today's expenses paid from liquid accounts
 //	safe   = before / days remaining (integer division, as in SafeToSpend)
 //	notify when today's expenses > safe
 //
-// Liquid balance, savings, buffer and days come from SafeToSpend. Expenses from
-// accounts outside the liquid balance count as spending but are not added back,
-// because they never lowered it. Bill payments are left out of both sides: the
-// money was reserved, not discretionary. The unpaid bill total is computed here
-// from LastPaidDueDate, so a paid bill is not deducted a second time.
+// Expenses from accounts outside the liquid balance count as spending but are
+// not added back, because they never lowered it. Bill payments are left out of
+// both sides: the money was reserved, not discretionary.
 //
 // The balance is read before the expenses. An expense recorded in between
 // raises the safe amount, so a race delays the warning to the next scan
@@ -262,23 +245,12 @@ func (s *NotificationService) scanDailySpending(ctx context.Context, scan userSc
 	if err != nil {
 		return err
 	}
-	bills, err := s.bills.List(ctx, scan.user.ID, true)
+	start, end := datesIn(scan.today, scan.today, scan.now.Location())
+	spent, err := s.repo.SpendingExcludingBills(ctx, scan.user.ID, start, end)
 	if err != nil {
 		return err
 	}
-	payday := calendarDate(nextPayday(scan.now, scan.user.Payday))
-	var unpaid domain.Money
-	for _, bill := range bills {
-		if len(unpaidDueDates(bill, scan.today, payday)) > 0 {
-			unpaid += bill.Amount
-		}
-	}
-	dayStart := startOfDay(scan.now)
-	spent, err := s.repo.SpendingExcludingBills(ctx, scan.user.ID, dayStart, dayStart.AddDate(0, 0, 1))
-	if err != nil {
-		return err
-	}
-	before := sts.LiquidBalance - unpaid - sts.RemainingSavingsCommitment - sts.MinimumBuffer + spent.Liquid
+	before := sts.UntilPayday + spent.Liquid
 	safe := max(before/domain.Money(sts.DaysRemaining), 0)
 	if spent.Total <= safe {
 		return nil
@@ -300,7 +272,7 @@ func (s *NotificationService) scanGoals(ctx context.Context, scan userScan) erro
 		if err != nil {
 			return err
 		}
-		planned := plannedContribution(goal, calendarDate(goal.CreatedAt.In(scan.now.Location())), scan.today)
+		planned := plannedContribution(goal, domain.CalendarDate(goal.CreatedAt.In(scan.now.Location())), scan.today)
 		if contributed >= planned {
 			continue
 		}
@@ -314,7 +286,7 @@ func (s *NotificationService) scanGoals(ctx context.Context, scan userScan) erro
 
 // plannedContribution is target * days elapsed / days planned, rounded down.
 func plannedContribution(goal domain.SavingGoal, created, today time.Time) domain.Money {
-	target := calendarDate(goal.TargetDate)
+	target := domain.CalendarDate(goal.TargetDate)
 	if !today.Before(target) {
 		return goal.TargetAmount
 	}
@@ -326,8 +298,7 @@ func (s *NotificationService) scanWeek(ctx context.Context, scan userScan) error
 	if scan.today.Weekday() != time.Monday {
 		return nil
 	}
-	end := startOfDay(scan.now)
-	start := end.AddDate(0, 0, -7)
+	start, end := datesIn(scan.today.AddDate(0, 0, -7), scan.today.AddDate(0, 0, -1), scan.now.Location())
 	if !scan.user.CreatedAt.Before(end) {
 		return nil // the account did not exist that week
 	}

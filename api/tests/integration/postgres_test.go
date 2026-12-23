@@ -275,7 +275,16 @@ func TestPostgresReportingQueries(t *testing.T) {
 		t.Fatalf("expected [aug, july] ordering by start_date desc, got %+v", all)
 	}
 
-	// NextDueBill: earliest active bill wins; inactive bills are excluded even if earlier.
+	// The dashboard shows the bill due first; inactive bills are excluded even if earlier.
+	goals := postgres.NewGoalRepo(store)
+	reporting := application.NewReportingService(accounts, budgets, bills, goals, categories, transactions, application.NewPlanningService(accounts, budgets, bills, goals, clock), clock)
+	dashboard, err := reporting.Dashboard(ctx, user, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dashboard.UpcomingBill != nil {
+		t.Fatalf("expected no upcoming bill without bills, got %+v", dashboard.UpcomingBill)
+	}
 	_, err = bills.Create(ctx, domain.RecurringBill{ID: ids.New(), UserID: user.ID, Name: "Late", Amount: 100_000, DueDay: 28, Frequency: domain.BillMonthly, CategoryID: food.ID, AccountID: cash.ID, Active: true, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
 		t.Fatal(err)
@@ -287,15 +296,12 @@ func TestPostgresReportingQueries(t *testing.T) {
 	if _, err := bills.Create(ctx, domain.RecurringBill{ID: ids.New(), UserID: user.ID, Name: "Earliest-but-inactive", Amount: 10_000, DueDay: 25, Frequency: domain.BillMonthly, CategoryID: food.ID, AccountID: cash.ID, Active: false, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	bill, due, err := bills.NextDue(ctx, user.ID, now, now.AddDate(0, 1, 0))
+	dashboard, err = reporting.Dashboard(ctx, user, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bill.ID != early.ID {
-		t.Fatalf("expected earliest active bill %s, got %s (due %v)", early.ID, bill.ID, due)
-	}
-	if _, _, err := bills.NextDue(ctx, user.ID, now.AddDate(-1, 0, 0), now.AddDate(-1, 0, 1)); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound for a window with no due bills, got %v", err)
+	if dashboard.UpcomingBill == nil || dashboard.UpcomingBill.BillID != early.ID {
+		t.Fatalf("expected earliest active bill %s, got %+v", early.ID, dashboard.UpcomingBill)
 	}
 
 	// CashFlowTotals / CashFlowTrend, including reversed-transaction exclusion and
@@ -390,8 +396,8 @@ func TestPostgresMarkBillPaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fetched.LastPaidDueDate != nil {
-		t.Fatalf("expected no paid occurrence yet, got %v", fetched.LastPaidDueDate)
+	if fetched.LastPaidDueDate() != nil {
+		t.Fatalf("expected no paid occurrence yet, got %v", fetched.LastPaidDueDate())
 	}
 
 	dueDate := time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)
@@ -431,14 +437,14 @@ func TestPostgresMarkBillPaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterPaid.LastPaidDueDate == nil || !afterPaid.LastPaidDueDate.Equal(dueDate) {
-		t.Fatalf("expected LastPaidDueDate %v, got %v", dueDate, afterPaid.LastPaidDueDate)
+	if afterPaid.LastPaidDueDate() == nil || !afterPaid.LastPaidDueDate().Equal(dueDate) {
+		t.Fatalf("expected LastPaidDueDate %v, got %v", dueDate, afterPaid.LastPaidDueDate())
 	}
 	list, err := bills.List(ctx, user.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].LastPaidDueDate == nil || !list[0].LastPaidDueDate.Equal(dueDate) {
+	if len(list) != 1 || list[0].LastPaidDueDate() == nil || !list[0].LastPaidDueDate().Equal(dueDate) {
 		t.Fatalf("expected ListBills to report the paid period, got %+v", list)
 	}
 }

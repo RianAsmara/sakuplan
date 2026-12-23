@@ -48,5 +48,9 @@ func (s *Server) createExport(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.Status(fiber.StatusCreated).JSON(mapExport(v))
+	location, err := time.LoadLocation(u.Timezone)
+	if err != nil {
+		return err
+	}
+	return c.Status(fiber.StatusCreated).JSON(mapExport(v, location))
 }

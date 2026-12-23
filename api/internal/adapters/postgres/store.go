@@ -302,7 +302,8 @@ func (s *Store) ReverseTransaction(ctx context.Context, originalID string, rever
 		if tag.RowsAffected() == 0 {
 			return domain.ErrConflict
 		}
-		return nil
+		_, err = s.db(txctx).Exec(txctx, `UPDATE bill_occurrences SET voided_at=$3 WHERE transaction_id=$1 AND user_id=$2 AND voided_at IS NULL`, originalID, reversal.UserID, reversal.CreatedAt)
+		return mapError(err)
 	}
 	var err error
 	if s.inTransaction(ctx) {
@@ -554,13 +555,11 @@ func (s *Store) CreateBill(ctx context.Context, b domain.RecurringBill) (domain.
 }
 
 const billColumns = `b.id,b.user_id,b.name,b.amount,b.due_day,b.frequency,b.category_id,b.account_id,b.reminder_days,b.active,b.created_at,b.updated_at,
-	(SELECT max(o.due_date) FROM bill_occurrences o WHERE o.bill_id=b.id)`
+	ARRAY(SELECT o.due_date FROM bill_occurrences o WHERE o.bill_id=b.id AND o.voided_at IS NULL ORDER BY o.due_date)`
 
 func scanBill(row pgx.Row) (domain.RecurringBill, error) {
 	var b domain.RecurringBill
-	var lastPaid *time.Time
-	err := row.Scan(&b.ID, &b.UserID, &b.Name, &b.Amount, &b.DueDay, &b.Frequency, &b.CategoryID, &b.AccountID, &b.ReminderDays, &b.Active, &b.CreatedAt, &b.UpdatedAt, &lastPaid)
-	b.LastPaidDueDate = lastPaid
+	err := row.Scan(&b.ID, &b.UserID, &b.Name, &b.Amount, &b.DueDay, &b.Frequency, &b.CategoryID, &b.AccountID, &b.ReminderDays, &b.Active, &b.CreatedAt, &b.UpdatedAt, &b.PaidDueDates)
 	return b, mapError(err)
 }
 func (s *Store) GetBill(ctx context.Context, u, id string) (domain.RecurringBill, error) {
@@ -588,77 +587,12 @@ func (s *Store) AddBillOccurrence(ctx context.Context, o domain.BillOccurrence) 
 }
 func (s *Store) GetBillOccurrenceByTransactionID(ctx context.Context, userID, transactionID string) (domain.BillOccurrence, error) {
 	var o domain.BillOccurrence
-	err := s.db(ctx).QueryRow(ctx, `SELECT id,bill_id,user_id,due_date,amount,transaction_id,created_at FROM bill_occurrences WHERE user_id=$1 AND transaction_id=$2`, userID, transactionID).Scan(&o.ID, &o.BillID, &o.UserID, &o.DueDate, &o.Amount, &o.TransactionID, &o.CreatedAt)
+	err := s.db(ctx).QueryRow(ctx, `SELECT id,bill_id,user_id,due_date,amount,transaction_id,created_at,voided_at FROM bill_occurrences WHERE user_id=$1 AND transaction_id=$2`, userID, transactionID).Scan(&o.ID, &o.BillID, &o.UserID, &o.DueDate, &o.Amount, &o.TransactionID, &o.CreatedAt, &o.VoidedAt)
 	return o, mapError(err)
 }
 func (s *Store) UpdateBill(ctx context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
 	_, err := s.db(ctx).Exec(ctx, `UPDATE recurring_bills SET name=$3,amount=$4,due_day=$5,frequency=$6,category_id=$7,account_id=$8,reminder_days=$9,active=$10,updated_at=$11 WHERE id=$1 AND user_id=$2`, b.ID, b.UserID, b.Name, b.Amount, b.DueDay, b.Frequency, b.CategoryID, b.AccountID, b.ReminderDays, b.Active, b.UpdatedAt)
 	return b, mapError(err)
-}
-func (s *Store) UpcomingBillsTotal(ctx context.Context, u string, from, to time.Time) (domain.Money, error) {
-	bills, err := s.ListBills(ctx, u, true)
-	if err != nil {
-		return 0, err
-	}
-	paid, err := s.paidDueDates(ctx, u, from, to)
-	if err != nil {
-		return 0, err
-	}
-	var total domain.Money
-	for _, b := range bills {
-		if _, ok := b.NextUnpaidOccurrence(from, to, paid[b.ID]); ok {
-			total += b.Amount
-		}
-	}
-	return total, nil
-}
-func (s *Store) NextDueBill(ctx context.Context, u string, from, until time.Time) (domain.RecurringBill, time.Time, error) {
-	bills, err := s.ListBills(ctx, u, true)
-	if err != nil {
-		return domain.RecurringBill{}, time.Time{}, err
-	}
-	paid, err := s.paidDueDates(ctx, u, from, until)
-	if err != nil {
-		return domain.RecurringBill{}, time.Time{}, err
-	}
-	var best domain.RecurringBill
-	var bestDue time.Time
-	found := false
-	for _, b := range bills {
-		due, ok := b.NextUnpaidOccurrence(from, until, paid[b.ID])
-		if !ok {
-			continue
-		}
-		if !found || due.Before(bestDue) {
-			best, bestDue, found = b, due, true
-		}
-	}
-	if !found {
-		return domain.RecurringBill{}, time.Time{}, domain.ErrNotFound
-	}
-	return best, bestDue, nil
-}
-
-// paidDueDates returns, per bill ID, the due dates (YYYY-MM-DD) paid in range.
-func (s *Store) paidDueDates(ctx context.Context, u string, from, to time.Time) (map[string]map[string]bool, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT bill_id,due_date FROM bill_occurrences WHERE user_id=$1 AND due_date BETWEEN $2::date AND $3::date`, u, nullableDate(from), nullableDate(to))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]map[string]bool{}
-	for rows.Next() {
-		var billID string
-		var due time.Time
-		if err = rows.Scan(&billID, &due); err != nil {
-			return nil, err
-		}
-		if out[billID] == nil {
-			out[billID] = map[string]bool{}
-		}
-		out[billID][due.Format(time.DateOnly)] = true
-	}
-	return out, rows.Err()
 }
 
 // Goals
@@ -713,22 +647,29 @@ func (s *Store) GetGoalContributionByTransactionID(ctx context.Context, userID, 
 	err := s.db(ctx).QueryRow(ctx, `SELECT id,goal_id,user_id,account_id,amount,occurred_at,transaction_id,created_at FROM saving_goal_contributions WHERE user_id=$1 AND transaction_id=$2`, userID, transactionID).Scan(&c.ID, &c.GoalID, &c.UserID, &c.AccountID, &c.Amount, &c.OccurredAt, &c.TransactionID, &c.CreatedAt)
 	return c, mapError(err)
 }
+
+// liveContributions leaves out contributions whose transaction was reversed.
+const liveContributions = `saving_goal_contributions k JOIN financial_transactions t ON t.id=k.transaction_id AND t.reversed_by_id IS NULL`
+
 func (s *Store) GoalContributedTotal(ctx context.Context, u, g string) (domain.Money, error) {
 	var v domain.Money
-	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(amount),0) FROM saving_goal_contributions WHERE user_id=$1 AND goal_id=$2`, u, g).Scan(&v)
+	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(k.amount),0) FROM `+liveContributions+` WHERE k.user_id=$1 AND k.goal_id=$2`, u, g).Scan(&v)
 	return v, mapError(err)
 }
-func (s *Store) RemainingGoalCommitment(ctx context.Context, u string, at time.Time) (domain.Money, error) {
+func (s *Store) GoalContributedBetween(ctx context.Context, u string, start, end time.Time) (domain.Money, error) {
 	var v domain.Money
-	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(GREATEST(g.monthly_commitment-COALESCE(c.contributed,0),0)),0)
+	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(k.amount),0) FROM `+liveContributions+` WHERE k.user_id=$1 AND k.occurred_at >= $2 AND k.occurred_at < $3`, u, start, end).Scan(&v)
+	return v, mapError(err)
+}
+func (s *Store) RemainingGoalCommitment(ctx context.Context, u string, start, end time.Time) (domain.Money, error) {
+	var v domain.Money
+	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(GREATEST(LEAST(g.monthly_commitment-COALESCE(c.in_period,0),g.target_amount-COALESCE(c.total,0)),0)),0)
 		FROM saving_goals g
 		LEFT JOIN (
-			SELECT goal_id,SUM(amount) contributed FROM saving_goal_contributions
-			WHERE user_id=$1 AND occurred_at >= date_trunc('month',$2::timestamptz)
-			AND occurred_at < date_trunc('month',$2::timestamptz)+interval '1 month'
-			GROUP BY goal_id
+			SELECT k.goal_id,SUM(k.amount) total,SUM(k.amount) FILTER (WHERE k.occurred_at >= $2 AND k.occurred_at < $3) in_period
+			FROM `+liveContributions+` WHERE k.user_id=$1 GROUP BY k.goal_id
 		) c ON c.goal_id=g.id
-		WHERE g.user_id=$1 AND g.status='active'`, u, at).Scan(&v)
+		WHERE g.user_id=$1 AND g.status='active'`, u, start, end).Scan(&v)
 	return v, mapError(err)
 }
 

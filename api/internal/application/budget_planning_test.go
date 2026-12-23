@@ -26,9 +26,9 @@ func TestBudgetRejectsOverAllocation(t *testing.T) {
 func TestSafeToSpendProtectsBillsSavingsAndBuffer(t *testing.T) {
 	accounts := testkit.NewAccounts()
 	_, _ = accounts.Create(context.Background(), domain.FinancialAccount{ID: "a", UserID: "u", InitialBalance: 5000000, Spendable: true})
-	bills := &testkit.Bills{Upcoming: 1000000}
+	bills := &testkit.Bills{Items: []domain.RecurringBill{{ID: "b", UserID: "u", Amount: 1000000, DueDay: 25, Frequency: domain.BillMonthly, Active: true, CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}}}
 	goals := testkit.NewGoals()
-	goals.Remaining = 500000
+	goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u", TargetAmount: 9000000, MonthlyCommitment: 500000, Status: domain.GoalActive}
 	budgets := testkit.NewBudgets()
 	svc := application.NewPlanningService(accounts, budgets, bills, goals, testkit.Clock{Time: time.Date(2026, 7, 24, 12, 0, 0, 0, time.FixedZone("WIB", 7*3600))})
 	got, err := svc.SafeToSpend(context.Background(), domain.User{ID: "u", Payday: 25, MinimumBuffer: 250000}, time.Time{})

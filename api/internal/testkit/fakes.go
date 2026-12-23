@@ -327,10 +327,12 @@ func (r *Categories) Archive(_ context.Context, u, id string, at time.Time) erro
 	return nil
 }
 
+// Transactions voids occurrences in Bills when it is set, like the SQL does.
 type Transactions struct {
 	ByID     map[string]domain.Transaction
 	ByKey    map[string]string
 	Accounts *Accounts
+	Bills    *Bills
 }
 
 func NewTransactions(a *Accounts) *Transactions {
@@ -368,6 +370,13 @@ func (r *Transactions) Reverse(ctx context.Context, originalID string, reversal 
 	}
 	original.ReversedByID = created.ID
 	r.ByID[originalID] = original
+	if r.Bills != nil {
+		for i, o := range r.Bills.Occurrences {
+			if o.TransactionID == originalID && o.VoidedAt == nil {
+				r.Bills.Occurrences[i].VoidedAt = &reversal.CreatedAt
+			}
+		}
+	}
 	return created, nil
 }
 func (r *Transactions) Get(_ context.Context, u, id string) (domain.Transaction, error) {
@@ -494,8 +503,9 @@ func (r *Budgets) SetAllocation(ctx context.Context, u string, a domain.BudgetAl
 	return b, nil
 }
 func (r *Budgets) GetActive(_ context.Context, u string, at time.Time) (domain.BudgetPeriod, error) {
+	day := domain.CalendarDate(at)
 	for _, b := range r.ByID {
-		if b.UserID == u && b.Status == domain.BudgetActive && !at.Before(b.StartDate) && !at.After(b.EndDate) {
+		if b.UserID == u && b.Status == domain.BudgetActive && !day.Before(domain.CalendarDate(b.StartDate)) && !day.After(domain.CalendarDate(b.EndDate)) {
 			return b, nil
 		}
 	}
@@ -505,6 +515,9 @@ func (r *Budgets) Activate(_ context.Context, u, id string, at time.Time) (domai
 	b, err := r.Get(context.Background(), u, id)
 	if err != nil {
 		return b, err
+	}
+	if b.Status != domain.BudgetDraft {
+		return domain.BudgetPeriod{}, domain.ErrConflict
 	}
 	b.Status = domain.BudgetActive
 	b.UpdatedAt = at
@@ -535,10 +548,6 @@ func (r *Budgets) List(_ context.Context, u string) ([]domain.BudgetPeriod, erro
 type Bills struct {
 	Items       []domain.RecurringBill
 	Occurrences []domain.BillOccurrence
-	Upcoming    domain.Money
-	Next        domain.RecurringBill
-	NextDate    time.Time
-	NextErr     error
 }
 
 func (r *Bills) Create(_ context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
@@ -548,7 +557,7 @@ func (r *Bills) Create(_ context.Context, b domain.RecurringBill) (domain.Recurr
 func (r *Bills) Get(_ context.Context, u, id string) (domain.RecurringBill, error) {
 	for _, b := range r.Items {
 		if b.UserID == u && b.ID == id {
-			return r.withLastPaidDueDate(b), nil
+			return r.withPaidDueDates(b), nil
 		}
 	}
 	return domain.RecurringBill{}, domain.ErrNotFound
@@ -557,73 +566,30 @@ func (r *Bills) List(_ context.Context, u string, a bool) ([]domain.RecurringBil
 	out := []domain.RecurringBill{}
 	for _, b := range r.Items {
 		if b.UserID == u && (!a || b.Active) {
-			out = append(out, r.withLastPaidDueDate(b))
+			out = append(out, r.withPaidDueDates(b))
 		}
 	}
 	return out, nil
 }
 
-// withLastPaidDueDate mirrors the real Postgres adapter's correlated
-// max(due_date) subquery, so tests against this fake see the same derived
-// field the real store would compute.
-func (r *Bills) withLastPaidDueDate(b domain.RecurringBill) domain.RecurringBill {
-	var last *time.Time
+// withPaidDueDates mirrors the subquery of the Postgres adapter.
+func (r *Bills) withPaidDueDates(b domain.RecurringBill) domain.RecurringBill {
+	b.PaidDueDates = []time.Time{}
 	for _, o := range r.Occurrences {
-		if o.BillID != b.ID {
-			continue
-		}
-		if last == nil || o.DueDate.After(*last) {
-			due := o.DueDate
-			last = &due
+		if o.BillID == b.ID && o.VoidedAt == nil {
+			b.PaidDueDates = append(b.PaidDueDates, o.DueDate)
 		}
 	}
-	b.LastPaidDueDate = last
+	slices.SortFunc(b.PaidDueDates, time.Time.Compare)
 	return b
 }
 func (r *Bills) Update(_ context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
 	return b, nil
 }
 
-// UpcomingTotal and NextDue compute from Items and Occurrences like the real
-// store does. Without Items they return the canned Upcoming / Next values.
-func (r *Bills) UpcomingTotal(ctx context.Context, u string, f, t time.Time) (domain.Money, error) {
-	if len(r.Items) == 0 {
-		return r.Upcoming, nil
-	}
-	active, _ := r.List(ctx, u, true)
-	var total domain.Money
-	for _, b := range active {
-		if _, ok := b.NextUnpaidOccurrence(f, t, r.paidDueDates(b.ID)); ok {
-			total += b.Amount
-		}
-	}
-	return total, nil
-}
-func (r *Bills) NextDue(ctx context.Context, u string, f, t time.Time) (domain.RecurringBill, time.Time, error) {
-	if len(r.Items) == 0 {
-		return r.Next, r.NextDate, r.NextErr
-	}
-	active, _ := r.List(ctx, u, true)
-	best, bestDue, err := domain.RecurringBill{}, time.Time{}, domain.ErrNotFound
-	for _, b := range active {
-		if due, ok := b.NextUnpaidOccurrence(f, t, r.paidDueDates(b.ID)); ok && (err != nil || due.Before(bestDue)) {
-			best, bestDue, err = b, due, nil
-		}
-	}
-	return best, bestDue, err
-}
-func (r *Bills) paidDueDates(billID string) map[string]bool {
-	out := map[string]bool{}
-	for _, o := range r.Occurrences {
-		if o.BillID == billID {
-			out[o.DueDate.Format(time.DateOnly)] = true
-		}
-	}
-	return out
-}
 func (r *Bills) AddOccurrence(_ context.Context, o domain.BillOccurrence) (domain.BillOccurrence, error) {
 	for _, existing := range r.Occurrences {
-		if existing.BillID == o.BillID && existing.DueDate.Equal(o.DueDate) {
+		if existing.BillID == o.BillID && existing.VoidedAt == nil && existing.DueDate.Equal(o.DueDate) {
 			return domain.BillOccurrence{}, domain.ErrConflict
 		}
 	}
@@ -639,10 +605,11 @@ func (r *Bills) GetOccurrenceByTransactionID(_ context.Context, u, transactionID
 	return domain.BillOccurrence{}, domain.ErrNotFound
 }
 
+// Goals leaves out contributions reversed in Transactions when it is set.
 type Goals struct {
 	Items         map[string]domain.SavingGoal
 	Contributions []domain.GoalContribution
-	Remaining     domain.Money
+	Transactions  *Transactions
 }
 
 func NewGoals() *Goals { return &Goals{Items: map[string]domain.SavingGoal{}} }
@@ -682,17 +649,34 @@ func (r *Goals) GetContributionByTransactionID(_ context.Context, userID, transa
 	}
 	return domain.GoalContribution{}, domain.ErrNotFound
 }
-func (r *Goals) ContributedTotal(_ context.Context, u, g string) (domain.Money, error) {
+
+// contributed adds up live contributions; zero times leave the period open.
+func (r *Goals) contributed(u, g string, start, end time.Time) domain.Money {
 	var t domain.Money
 	for _, c := range r.Contributions {
-		if c.UserID == u && c.GoalID == g {
+		if r.Transactions != nil && r.Transactions.ByID[c.TransactionID].ReversedByID != "" {
+			continue
+		}
+		if c.UserID == u && (g == "" || c.GoalID == g) && !c.OccurredAt.Before(start) && (end.IsZero() || c.OccurredAt.Before(end)) {
 			t += c.Amount
 		}
 	}
-	return t, nil
+	return t
 }
-func (r *Goals) RemainingMonthlyCommitment(_ context.Context, u string, at time.Time) (domain.Money, error) {
-	return r.Remaining, nil
+func (r *Goals) ContributedTotal(_ context.Context, u, g string) (domain.Money, error) {
+	return r.contributed(u, g, time.Time{}, time.Time{}), nil
+}
+func (r *Goals) ContributedBetween(_ context.Context, u string, start, end time.Time) (domain.Money, error) {
+	return r.contributed(u, "", start, end), nil
+}
+func (r *Goals) RemainingCommitment(_ context.Context, u string, start, end time.Time) (domain.Money, error) {
+	var t domain.Money
+	for _, g := range r.Items {
+		if g.UserID == u && g.Status == domain.GoalActive {
+			t += max(min(g.MonthlyCommitment-r.contributed(u, g.ID, start, end), g.TargetAmount-r.contributed(u, g.ID, time.Time{}, time.Time{})), 0)
+		}
+	}
+	return t, nil
 }
 
 type Audits struct{ Events []domain.AuditEvent }

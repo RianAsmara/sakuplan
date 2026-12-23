@@ -91,7 +91,7 @@ func (s *SuggestionService) List(ctx context.Context, userID string) ([]Explaine
 
 	var pending []domain.BudgetSuggestion
 	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
-		budget, txErr := s.lockActiveBudget(txctx, userID, calendarDate(local))
+		budget, txErr := s.lockActiveBudget(txctx, userID, domain.CalendarDate(local))
 		if errors.Is(txErr, domain.ErrNotFound) {
 			pending, txErr = s.repo.SyncPending(txctx, userID, nil, now)
 			return txErr
@@ -160,8 +160,9 @@ func (s *SuggestionService) monthlyAverages(ctx context.Context, userID string, 
 	if months < 1 {
 		return nil, nil
 	}
-	end, _ := monthBounds(local)
-	spent, err := s.transactions.SpentByCategory(ctx, userID, end.AddDate(0, -months, 0), end)
+	thisMonth, _ := monthDates(local)
+	start, end := datesIn(thisMonth.AddDate(0, -months, 0), thisMonth.AddDate(0, 0, -1), local.Location())
+	spent, err := s.transactions.SpentByCategory(ctx, userID, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +286,7 @@ func (s *SuggestionService) aiExplanation(ctx, callCtx context.Context, v domain
 		return "", err
 	}
 	// The quota day is UTC: changing the profile timezone must not reset it.
-	reserved, err := s.repo.ReserveAICall(ctx, v.UserID, calendarDate(now.UTC()), aiCallsPerDay)
+	reserved, err := s.repo.ReserveAICall(ctx, v.UserID, domain.CalendarDate(now.UTC()), aiCallsPerDay)
 	if err != nil || !reserved {
 		return "", err
 	}

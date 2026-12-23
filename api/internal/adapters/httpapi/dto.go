@@ -130,10 +130,16 @@ type billResponse struct {
 	CreatedAt       time.Time            `json:"created_at"`
 	UpdatedAt       time.Time            `json:"updated_at"`
 	LastPaidDueDate *time.Time           `json:"last_paid_due_date,omitempty"`
+	NextDueDate     string               `json:"next_due_date,omitempty"`
 }
 
-func mapBill(v domain.RecurringBill) billResponse {
-	return billResponse{ID: v.ID, Name: v.Name, Amount: v.Amount, DueDay: v.DueDay, Frequency: v.Frequency, CategoryID: v.CategoryID, AccountID: v.AccountID, ReminderDays: v.ReminderDays, Active: v.Active, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, LastPaidDueDate: v.LastPaidDueDate}
+// mapBill needs the user's timezone: it decides on which day the bill was added.
+func mapBill(v domain.RecurringBill, location *time.Location) billResponse {
+	nextDue := ""
+	if v.Active {
+		nextDue = v.NextUnpaidOccurrence(location).Format(time.DateOnly)
+	}
+	return billResponse{ID: v.ID, Name: v.Name, Amount: v.Amount, DueDay: v.DueDay, Frequency: v.Frequency, CategoryID: v.CategoryID, AccountID: v.AccountID, ReminderDays: v.ReminderDays, Active: v.Active, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, LastPaidDueDate: v.LastPaidDueDate(), NextDueDate: nextDue}
 }
 
 type billOccurrenceResponse struct {
@@ -324,7 +330,7 @@ type exportResponse struct {
 	Goals        []goalResponse        `json:"goals"`
 }
 
-func mapExport(v domain.Export) exportResponse {
+func mapExport(v domain.Export, location *time.Location) exportResponse {
 	accounts := make([]accountResponse, 0, len(v.Accounts))
 	for _, a := range v.Accounts {
 		accounts = append(accounts, mapAccount(a))
@@ -343,7 +349,7 @@ func mapExport(v domain.Export) exportResponse {
 	}
 	bills := make([]billResponse, 0, len(v.Bills))
 	for _, b := range v.Bills {
-		bills = append(bills, mapBill(b))
+		bills = append(bills, mapBill(b, location))
 	}
 	goals := make([]goalResponse, 0, len(v.Goals))
 	for _, g := range v.Goals {

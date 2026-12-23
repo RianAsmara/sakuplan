@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type UserStatus string
 
@@ -207,14 +210,23 @@ type RecurringBill struct {
 	Active       bool
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
-	// LastPaidDueDate is the due_date of the most recent bill_occurrence
-	// paid for this bill, or nil if none has ever been paid.
-	LastPaidDueDate *time.Time
+	// PaidDueDates holds the due dates paid and not reversed, oldest first.
+	PaidDueDates []time.Time
 }
 
-// BillOccurrence is the record of a single recurring-bill period being
-// paid. Its existence for a given (bill_id, due_date) pair IS the "paid"
-// state — there is no separate status column to track.
+// LastPaidDueDate is the latest paid due date, or nil if none is paid. It says
+// nothing about earlier ones: a later month can be paid first.
+func (b RecurringBill) LastPaidDueDate() *time.Time {
+	if len(b.PaidDueDates) == 0 {
+		return nil
+	}
+	last := slices.MaxFunc(b.PaidDueDates, time.Time.Compare)
+	return &last
+}
+
+// BillOccurrence is the record of one due date being paid. An occurrence that
+// is not voided IS the "paid" state; at most one exists per bill and due date.
+// Reversing the payment voids it, and the due date can then be paid again.
 type BillOccurrence struct {
 	ID            string
 	BillID        string
@@ -223,6 +235,7 @@ type BillOccurrence struct {
 	Amount        Money
 	TransactionID string
 	CreatedAt     time.Time
+	VoidedAt      *time.Time
 }
 
 type GoalStatus string

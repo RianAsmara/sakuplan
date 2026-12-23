@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -69,45 +68,42 @@ type MarkBillPaidInput struct {
 
 // MarkPaid records a bill occurrence as paid: creates an expense
 // transaction against the bill's own account and category, then links a
-// bill_occurrence to it. A row's existence for (bill_id, due_date) IS the
-// paid state, so paying the same period under a different idempotency key
-// surfaces as domain.ErrConflict (BILL-005).
+// bill_occurrence to it. Only one payment per due date can stand, so paying the
+// same one under a different idempotency key returns domain.ErrConflict
+// (BILL-005). A date that is not on the bill's schedule is ErrInvalidInput:
+// the payment would not count against anything the bill owes.
 func (s *BillService) MarkPaid(ctx context.Context, userID string, in MarkBillPaidInput) (domain.BillOccurrence, error) {
 	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
 	if in.BillID == "" || in.DueDate.IsZero() || !validIdempotencyKey(in.IdempotencyKey) {
 		return domain.BillOccurrence{}, domain.ErrInvalidInput
 	}
-	location, err := time.LoadLocation(in.Timezone)
-	if err != nil {
-		return domain.BillOccurrence{}, domain.ErrInvalidInput
+	location := in.DueDate.Location()
+	if in.Timezone != "" {
+		var err error
+		if location, err = time.LoadLocation(in.Timezone); err != nil {
+			return domain.BillOccurrence{}, domain.ErrInvalidInput
+		}
 	}
 	const operation = "bill.mark_paid"
 	hash, err := canonicalHash(in)
 	if err != nil {
 		return domain.BillOccurrence{}, err
 	}
-	if existing, err := s.txs.GetByIdempotency(ctx, userID, operation, in.IdempotencyKey); err == nil {
-		if existing.RequestHash != hash {
-			return domain.BillOccurrence{}, domain.ErrIdempotencyConflict
-		}
-		return s.repo.GetOccurrenceByTransactionID(ctx, userID, existing.ID)
-	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.BillOccurrence{}, err
+	replay := func(tx domain.Transaction) (domain.BillOccurrence, error) {
+		return s.repo.GetOccurrenceByTransactionID(ctx, userID, tx.ID)
 	}
+	due := domain.CalendarDate(in.DueDate.In(location))
 
-	if in.Timezone != "" {
-		y, m, d := in.DueDate.In(location).Date()
-		in.DueDate = time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	}
-
-	var out domain.BillOccurrence
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	return idempotent(ctx, s.txs, s.uow, idempotencyKey{userID, operation, in.IdempotencyKey, hash}, replay, func(txctx context.Context, out *domain.BillOccurrence) error {
 		bill, err := s.repo.Get(txctx, userID, in.BillID)
 		if err != nil {
 			return err
 		}
 		if !bill.Active {
 			return domain.ErrConflict
+		}
+		if !bill.IsOccurrence(due, location) {
+			return domain.ErrInvalidInput
 		}
 		account, err := s.accounts.Get(txctx, userID, bill.AccountID)
 		if err != nil {
@@ -142,18 +138,17 @@ func (s *BillService) MarkPaid(ctx context.Context, userID string, in MarkBillPa
 			return err
 		}
 		var addErr error
-		out, addErr = s.repo.AddOccurrence(txctx, domain.BillOccurrence{
+		*out, addErr = s.repo.AddOccurrence(txctx, domain.BillOccurrence{
 			ID:            s.ids.New(),
 			BillID:        bill.ID,
 			UserID:        userID,
-			DueDate:       in.DueDate,
+			DueDate:       due,
 			Amount:        bill.Amount,
 			TransactionID: txID,
 			CreatedAt:     now,
 		})
 		return addErr
 	})
-	return out, err
 }
 
 type GoalService struct {
@@ -199,24 +194,19 @@ func (s *GoalService) Contribute(ctx context.Context, userID string, in Contribu
 	if in.Amount <= 0 || in.GoalID == "" || in.AccountID == "" || !validIdempotencyKey(in.IdempotencyKey) {
 		return domain.GoalContribution{}, domain.ErrInvalidInput
 	}
-	if in.OccurredAt.IsZero() {
-		in.OccurredAt = s.clock.Now()
-	}
 	const operation = "goal.contribute"
+	// Hashed before the time is filled in, or a retry would look like a new request.
 	hash, err := canonicalHash(in)
 	if err != nil {
 		return domain.GoalContribution{}, err
 	}
-	if existing, err := s.txs.GetByIdempotency(ctx, userID, operation, in.IdempotencyKey); err == nil {
-		if existing.RequestHash != hash {
-			return domain.GoalContribution{}, domain.ErrIdempotencyConflict
-		}
-		return s.repo.GetContributionByTransactionID(ctx, userID, existing.ID)
-	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.GoalContribution{}, err
+	if in.OccurredAt.IsZero() {
+		in.OccurredAt = s.clock.Now()
 	}
-	var out domain.GoalContribution
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	replay := func(tx domain.Transaction) (domain.GoalContribution, error) {
+		return s.repo.GetContributionByTransactionID(ctx, userID, tx.ID)
+	}
+	return idempotent(ctx, s.txs, s.uow, idempotencyKey{userID, operation, in.IdempotencyKey, hash}, replay, func(txctx context.Context, out *domain.GoalContribution) error {
 		if _, err := s.repo.Get(txctx, userID, in.GoalID); err != nil {
 			return err
 		}
@@ -252,8 +242,7 @@ func (s *GoalService) Contribute(ctx context.Context, userID string, in Contribu
 			return err
 		}
 		var addErr error
-		out, addErr = s.repo.AddContribution(txctx, domain.GoalContribution{ID: s.ids.New(), GoalID: in.GoalID, UserID: userID, AccountID: in.AccountID, Amount: in.Amount, OccurredAt: in.OccurredAt, TransactionID: txID, CreatedAt: s.clock.Now()})
+		*out, addErr = s.repo.AddContribution(txctx, domain.GoalContribution{ID: s.ids.New(), GoalID: in.GoalID, UserID: userID, AccountID: in.AccountID, Amount: in.Amount, OccurredAt: in.OccurredAt, TransactionID: txID, CreatedAt: s.clock.Now()})
 		return addErr
 	})
-	return out, err
 }

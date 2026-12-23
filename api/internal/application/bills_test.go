@@ -15,7 +15,7 @@ func TestMarkBillPaidIsIdempotent(t *testing.T) {
 	accounts := testkit.NewAccounts()
 	_, _ = accounts.Create(context.Background(), domain.FinancialAccount{ID: "a1", UserID: "u1", InitialBalance: 1_000_000, Spendable: true})
 	bills := &testkit.Bills{Items: []domain.RecurringBill{
-		{ID: "b1", UserID: "u1", Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: "c1", AccountID: "a1", Active: true},
+		{ID: "b1", UserID: "u1", Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: "c1", AccountID: "a1", Active: true, CreatedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
 	}}
 	txs := testkit.NewTransactions(accounts)
 	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), txs, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
@@ -48,7 +48,7 @@ func TestMarkBillPaidRejectsDuplicatePeriodUnderNewKey(t *testing.T) {
 	accounts := testkit.NewAccounts()
 	_, _ = accounts.Create(context.Background(), domain.FinancialAccount{ID: "a1", UserID: "u1", InitialBalance: 1_000_000, Spendable: true})
 	bills := &testkit.Bills{Items: []domain.RecurringBill{
-		{ID: "b1", UserID: "u1", Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: "c1", AccountID: "a1", Active: true},
+		{ID: "b1", UserID: "u1", Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: "c1", AccountID: "a1", Active: true, CreatedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
 	}}
 	txs := testkit.NewTransactions(accounts)
 	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), txs, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})

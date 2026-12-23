@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	salaryCategory    = "00000000-0000-4000-8000-000000000001"
 	utilitiesCategory = "00000000-0000-4000-8000-000000000103"
 	openingBalance    = domain.Money(1_000_000)
 )
@@ -92,6 +93,13 @@ func (w *moneyWorld) contribute(goalID string, amount domain.Money, at time.Time
 		w.t.Fatal(err)
 	}
 	return c
+}
+
+func (w *moneyWorld) income(amount domain.Money) {
+	w.t.Helper()
+	if _, err := w.txs.Create(w.ctx, w.user.ID, application.CreateTransactionInput{AccountID: w.cash.ID, CategoryID: salaryCategory, Amount: amount, Type: domain.TransactionIncome, OccurredAt: w.now, IdempotencyKey: w.ids.New()}); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func (w *moneyWorld) reverse(transactionID string) {
@@ -232,6 +240,104 @@ func TestPostgresMoneyRules(t *testing.T) {
 		got := w.wantUntilPayday(1_000_000)
 		if got.DaysRemaining > 29 {
 			t.Errorf("31 January to 28 February: got %d days", got.DaysRemaining)
+		}
+	})
+	t.Run("the worked example of the rulebook", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.user.MinimumBuffer = 250_000
+		w.income(3_200_000)          // 1.000.000 opening + 3.200.000 = 4.200.000
+		w.bill(300_000, 20, created) // 20 July and 20 August
+		w.bill(150_000, 5, now)      // 5 August
+		w.contribute(w.goal(500_000).ID, 200_000, now)
+		got := w.wantUntilPayday(2_700_000) // 4.000.000 - 750.000 - 300.000 - 250.000
+		want := domain.SafeToSpend{LiquidBalance: 4_000_000, UpcomingBills: 750_000, RemainingSavingsCommitment: 300_000, MinimumBuffer: 250_000, UntilPayday: 2_700_000, Daily: 128_571, DaysRemaining: 21, RiskLevel: "healthy"}
+		if got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+		dashboard, err := w.reporting.Dashboard(w.ctx, w.user, w.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dashboard.DaysUntilPayday != 20 || dashboard.SafeToSpendToday != 128_571 {
+			t.Errorf("dashboard: %d days and %d today, want 20 and 128571", dashboard.DaysUntilPayday, dashboard.SafeToSpendToday)
+		}
+		if due := time.Date(2026, 7, 20, 0, 0, 0, 0, jakarta); dashboard.UpcomingBill == nil || !dashboard.UpcomingBill.DueDate.Equal(due) {
+			t.Errorf("the overdue bill comes first: got %+v, want %v", dashboard.UpcomingBill, due)
+		}
+	})
+	t.Run("a goal never reserves more than its target still needs", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		goal := w.goal(300_000) // target 10.000.000
+		w.income(9_900_000)
+		w.contribute(goal.ID, 9_900_000, created) // 100.000 short of the target, none of it this month
+		w.wantUntilPayday(900_000)                // 1.000.000 - 100.000
+	})
+	t.Run("the budget's commitment counts contributions in its own period", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.activeBudget(500_000, 0)
+		goal := w.goal(300_000)
+		w.wantUntilPayday(500_000)                                                     // the larger of 300.000 and 500.000
+		w.contribute(goal.ID, 100_000, time.Date(2026, 8, 1, 0, 0, 0, 0, jakarta))     // first instant of the period
+		w.wantUntilPayday(500_000)                                                     // 900.000 - max(200.000, 400.000)
+		w.contribute(goal.ID, 100_000, time.Date(2026, 7, 31, 23, 59, 59, 0, jakarta)) // the day before it
+		w.wantUntilPayday(400_000)                                                     // 800.000 - max(200.000, 400.000)
+	})
+	t.Run("a transfer between liquid accounts changes nothing, one to savings costs its amount", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.goal(300_000)
+		for _, tt := range []struct {
+			spendable bool
+			want      domain.Money
+		}{{true, 700_000}, {false, 600_000}} {
+			other, err := w.accounts.Create(w.ctx, domain.FinancialAccount{ID: w.ids.New(), UserID: w.user.ID, Name: w.ids.New(), Type: domain.AccountBank, Currency: "IDR", Spendable: tt.spendable, CreatedAt: now, UpdatedAt: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = w.txs.Create(w.ctx, w.user.ID, application.CreateTransactionInput{AccountID: w.cash.ID, DestinationID: other.ID, Amount: 100_000, Type: domain.TransactionTransfer, OccurredAt: now, IdempotencyKey: w.ids.New()}); err != nil {
+				t.Fatal(err)
+			}
+			w.wantUntilPayday(tt.want)
+		}
+	})
+	t.Run("replaying a payment after its reversal returns the original and moves no money", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		bill := w.bill(150_000, 10, now)
+		in := application.MarkBillPaidInput{BillID: bill.ID, DueDate: time.Date(2026, 8, 10, 0, 0, 0, 0, jakarta), IdempotencyKey: "original-key", Timezone: w.user.Timezone}
+		paid, err := w.paying.MarkPaid(w.ctx, w.user.ID, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.reverse(paid.TransactionID)
+		again, err := w.paying.MarkPaid(w.ctx, w.user.ID, in)
+		if err != nil || again.ID != paid.ID || again.VoidedAt == nil {
+			t.Errorf("replay: got %+v, %v, want the voided occurrence %s", again, err, paid.ID)
+		}
+		if got := w.wantUntilPayday(850_000); got.LiquidBalance != 1_000_000 {
+			t.Errorf("replay moved money: %d", got.LiquidBalance)
+		}
+	})
+	t.Run("a retry without a time is the same request", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		in := application.CreateTransactionInput{AccountID: w.cash.ID, CategoryID: utilitiesCategory, Amount: 40_000, Type: domain.TransactionExpense, IdempotencyKey: "no-time-given"}
+		first, err := w.txs.Create(w.ctx, w.user.ID, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		later := application.NewTransactionService(postgres.NewTransactionRepo(store), w.accounts, postgres.NewCategoryRepo(store), store, fixedClock{now: now.Add(time.Minute)}, w.ids)
+		second, err := later.Create(w.ctx, w.user.ID, in)
+		if err != nil || second.ID != first.ID {
+			t.Errorf("retry a minute later: got %s, %v, want %s", second.ID, err, first.ID)
+		}
+		w.wantUntilPayday(960_000)
+	})
+	t.Run("a report with only a start date runs to the end of the month", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		report, err := w.reporting.CashFlow(w.ctx, w.user, application.CashFlowInput{Start: time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(report.Trend) != 22 { // 10 to 31 August
+			t.Errorf("got %d days, want 22", len(report.Trend))
 		}
 	})
 }

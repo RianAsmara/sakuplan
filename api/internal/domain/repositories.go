@@ -49,6 +49,9 @@ type CategoryRepository interface {
 
 type TransactionRepository interface {
 	Create(context.Context, Transaction) (Transaction, error)
+	// Reverse stores the reversal, links it to the original and voids the bill
+	// occurrence the original paid, all in one transaction. It returns
+	// ErrConflict when the original is already reversed.
 	Reverse(context.Context, string, Transaction) (Transaction, error)
 	Get(context.Context, string, string) (Transaction, error)
 	GetByIdempotency(context.Context, string, string, string) (Transaction, error)
@@ -70,14 +73,15 @@ type BudgetRepository interface {
 	List(context.Context, string) ([]BudgetPeriod, error)
 }
 
+// BillRepository returns bills with their paid due dates loaded.
 type BillRepository interface {
 	Create(context.Context, RecurringBill) (RecurringBill, error)
 	Get(context.Context, string, string) (RecurringBill, error)
 	List(context.Context, string, bool) ([]RecurringBill, error)
 	Update(context.Context, RecurringBill) (RecurringBill, error)
-	UpcomingTotal(context.Context, string, time.Time, time.Time) (Money, error)
-	NextDue(context.Context, string, time.Time, time.Time) (RecurringBill, time.Time, error)
+	// AddOccurrence returns ErrConflict when the due date is already paid.
 	AddOccurrence(context.Context, BillOccurrence) (BillOccurrence, error)
+	// GetOccurrenceByTransactionID also finds a voided occurrence.
 	GetOccurrenceByTransactionID(context.Context, string, string) (BillOccurrence, error)
 }
 
@@ -88,8 +92,16 @@ type GoalRepository interface {
 	Update(context.Context, SavingGoal) (SavingGoal, error)
 	AddContribution(context.Context, GoalContribution) (GoalContribution, error)
 	GetContributionByTransactionID(context.Context, string, string) (GoalContribution, error)
-	ContributedTotal(context.Context, string, string) (Money, error)
-	RemainingMonthlyCommitment(context.Context, string, time.Time) (Money, error)
+	// Contributions whose transaction was reversed count in none of the totals
+	// below. Periods run from start up to but not including end.
+
+	ContributedTotal(ctx context.Context, userID, goalID string) (Money, error)
+	// ContributedBetween is the total over all of the user's goals.
+	ContributedBetween(ctx context.Context, userID string, start, end time.Time) (Money, error)
+	// RemainingCommitment sums, over active goals, what is left of the monthly
+	// commitment given the contributions in the period. A goal never needs more
+	// than what is missing from its target, nor less than zero.
+	RemainingCommitment(ctx context.Context, userID string, start, end time.Time) (Money, error)
 }
 
 type AuditRepository interface {

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -46,25 +45,16 @@ func (s *TransactionService) Create(ctx context.Context, userID string, in Creat
 	if in.Amount <= 0 || in.AccountID == "" || len(in.Note) > 500 || len(in.Reason) > 500 || !validIdempotencyKey(in.IdempotencyKey) {
 		return domain.Transaction{}, domain.ErrInvalidInput
 	}
-	if in.OccurredAt.IsZero() {
-		in.OccurredAt = s.clock.Now()
-	}
 	operation := "transaction.create." + string(in.Type)
+	// Hashed before the time is filled in, or a retry would look like a new request.
 	hash, err := canonicalHash(in)
 	if err != nil {
 		return domain.Transaction{}, err
 	}
-	if existing, err := s.txs.GetByIdempotency(ctx, userID, operation, in.IdempotencyKey); err == nil {
-		if existing.RequestHash != hash {
-			return domain.Transaction{}, domain.ErrIdempotencyConflict
-		}
-		return existing, nil
-	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.Transaction{}, err
+	if in.OccurredAt.IsZero() {
+		in.OccurredAt = s.clock.Now()
 	}
-
-	var created domain.Transaction
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	return idempotent(ctx, s.txs, s.uow, idempotencyKey{userID, operation, in.IdempotencyKey, hash}, sameTransaction, func(txctx context.Context, created *domain.Transaction) error {
 		source, err := s.accounts.Get(txctx, userID, in.AccountID)
 		if err != nil {
 			return err
@@ -111,11 +101,12 @@ func (s *TransactionService) Create(ctx context.Context, userID string, in Creat
 		default:
 			return domain.ErrInvalidInput
 		}
-		created, err = s.txs.Create(txctx, tx)
+		*created, err = s.txs.Create(txctx, tx)
 		return err
 	})
-	return created, err
 }
+
+func sameTransaction(tx domain.Transaction) (domain.Transaction, error) { return tx, nil }
 
 func (s *TransactionService) List(ctx context.Context, userID string, page domain.Page) ([]domain.Transaction, string, error) {
 	return s.txs.List(ctx, userID, page.Normalized())
@@ -172,17 +163,7 @@ func (s *TransactionService) Reverse(ctx context.Context, userID, transactionID 
 	if err != nil {
 		return domain.Transaction{}, err
 	}
-	if existing, err := s.txs.GetByIdempotency(ctx, userID, operation, in.IdempotencyKey); err == nil {
-		if existing.RequestHash != hash {
-			return domain.Transaction{}, domain.ErrIdempotencyConflict
-		}
-		return existing, nil
-	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.Transaction{}, err
-	}
-
-	var created domain.Transaction
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	return idempotent(ctx, s.txs, s.uow, idempotencyKey{userID, operation, in.IdempotencyKey, hash}, sameTransaction, func(txctx context.Context, created *domain.Transaction) error {
 		original, err := s.txs.Get(txctx, userID, transactionID)
 		if err != nil {
 			return err
@@ -218,8 +199,7 @@ func (s *TransactionService) Reverse(ctx context.Context, userID, transactionID 
 				Amount:        entry.Amount,
 			})
 		}
-		created, err = s.txs.Reverse(txctx, original.ID, reversal)
+		*created, err = s.txs.Reverse(txctx, original.ID, reversal)
 		return err
 	})
-	return created, err
 }

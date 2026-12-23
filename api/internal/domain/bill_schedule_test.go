@@ -1,39 +1,77 @@
 package domain
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
-func TestNextUnpaidOccurrence(t *testing.T) {
-	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
-	paidOn := func(m time.Month, d int) *time.Time { v := day(m, d); return &v }
-	noon := day(8, 5).Add(12 * time.Hour)
+func TestUnpaidOccurrences(t *testing.T) {
+	jakarta := time.FixedZone("WIB", 7*3600)
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	monthly := func(dueDay int, created time.Time, paid ...time.Time) RecurringBill {
+		return RecurringBill{Frequency: BillMonthly, DueDay: dueDay, CreatedAt: created, PaidDueDates: paid}
+	}
+	at := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 9, 0, 0, 0, jakarta) }
 
 	tests := []struct {
-		name     string
-		bill     RecurringBill
-		from, to time.Time
-		paid     map[string]bool
-		want     time.Time
-		found    bool
+		name    string
+		bill    RecurringBill
+		through time.Time
+		want    []string
 	}{
-		{"monthly unpaid", RecurringBill{Frequency: BillMonthly, DueDay: 10}, noon, day(8, 25), nil, day(8, 10), true},
-		{"monthly paid, none left in range", RecurringBill{Frequency: BillMonthly, DueDay: 10}, noon, day(8, 25), map[string]bool{"2026-08-10": true}, time.Time{}, false},
-		{"monthly paid moves to the next month", RecurringBill{Frequency: BillMonthly, DueDay: 10}, noon, day(12, 1), map[string]bool{"2026-08-10": true}, day(9, 10), true},
-		{"monthly clamps to the end of a short month", RecurringBill{Frequency: BillMonthly, DueDay: 31}, day(9, 1), day(10, 31), nil, day(9, 30), true},
-		{"weekly never paid is due immediately", RecurringBill{Frequency: BillWeekly}, noon, day(8, 25), nil, noon, true},
-		{"weekly paid stays paid on the following days", RecurringBill{Frequency: BillWeekly, LastPaidDueDate: paidOn(8, 4)}, noon, day(8, 10), map[string]bool{"2026-08-04": true}, time.Time{}, false},
-		{"weekly paid is due a week later", RecurringBill{Frequency: BillWeekly, LastPaidDueDate: paidOn(8, 4)}, noon, day(8, 25), nil, day(8, 11), true},
-		{"yearly paid is not due the next month", RecurringBill{Frequency: BillYearly, DueDay: 10, LastPaidDueDate: paidOn(8, 10)}, day(8, 11), day(9, 25), nil, time.Time{}, false},
-		{"yearly paid is due a year later", RecurringBill{Frequency: BillYearly, DueDay: 10, LastPaidDueDate: paidOn(8, 10)}, day(8, 11), day(8, 11).AddDate(1, 0, 0), nil, day(8, 10).AddDate(1, 0, 0), true},
+		{"due today counts", monthly(5, at(2026, 8, 5)), day(2026, 8, 25), []string{"2026-08-05"}},
+		{"both ends are included", monthly(5, at(2026, 8, 5)), day(2026, 9, 5), []string{"2026-08-05", "2026-09-05"}},
+		{"nothing before the first due day", monthly(26, at(2026, 8, 5)), day(2026, 8, 25), nil},
+		{"every overdue month counts", monthly(20, at(2026, 6, 1)), day(2026, 8, 25), []string{"2026-06-20", "2026-07-20", "2026-08-20"}},
+		{"a due day before the creation day starts next month", monthly(3, at(2026, 8, 5)), day(2026, 9, 25), []string{"2026-09-03"}},
+		{"the creation day is the user's, not UTC's", monthly(4, time.Date(2026, 8, 5, 1, 0, 0, 0, jakarta)), day(2026, 8, 25), nil},
+		{"paid dates are left out", monthly(20, at(2026, 6, 1), day(2026, 7, 20)), day(2026, 8, 25), []string{"2026-06-20", "2026-08-20"}},
+		{"paying a later month first keeps the earlier one", monthly(20, at(2026, 7, 1), day(2026, 8, 20)), day(2026, 8, 25), []string{"2026-07-20"}},
+		{"the 31st moves to the end of short months and back", monthly(31, at(2027, 1, 31)), day(2027, 4, 30), []string{"2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"}},
+		{"the 29th in a leap year", monthly(30, at(2028, 2, 1)), day(2028, 2, 29), []string{"2028-02-29"}},
+		{"across the new year", monthly(10, at(2026, 11, 15)), day(2027, 1, 10), []string{"2026-12-10", "2027-01-10"}},
+		{"weekly from the creation day", RecurringBill{Frequency: BillWeekly, CreatedAt: at(2026, 8, 5), PaidDueDates: []time.Time{day(2026, 8, 12)}}, day(2026, 8, 25), []string{"2026-08-05", "2026-08-19"}},
+		{"yearly from the first due day", RecurringBill{Frequency: BillYearly, DueDay: 3, CreatedAt: at(2026, 8, 5)}, day(2028, 9, 2), []string{"2026-09-03", "2027-09-03"}},
+		{"yearly on 29 February", RecurringBill{Frequency: BillYearly, DueDay: 29, CreatedAt: at(2028, 2, 1)}, day(2032, 2, 29), []string{"2028-02-29", "2029-02-28", "2030-02-28", "2031-02-28", "2032-02-29"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, found := tt.bill.NextUnpaidOccurrence(tt.from, tt.to, tt.paid)
-			if found != tt.found || (found && !got.Equal(tt.want)) {
-				t.Fatalf("got %v %v, want %v %v", got, found, tt.want, tt.found)
+			var got []string
+			for _, due := range tt.bill.UnpaidOccurrences(tt.through, jakarta) {
+				got = append(got, due.Format(time.DateOnly))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestNextUnpaidOccurrenceLooksPastBillsPaidAhead(t *testing.T) {
+	day := func(m time.Month) time.Time { return time.Date(2026, m, 10, 0, 0, 0, 0, time.UTC) }
+	bill := RecurringBill{Frequency: BillMonthly, DueDay: 10, CreatedAt: day(1)}
+	for month := range 14 {
+		bill.PaidDueDates = append(bill.PaidDueDates, day(time.Month(month+1)))
+	}
+	if got, want := bill.NextUnpaidOccurrence(time.UTC), day(15); !got.Equal(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	bill.PaidDueDates = bill.PaidDueDates[1:]
+	if got, want := bill.NextUnpaidOccurrence(time.UTC), day(1); !got.Equal(want) {
+		t.Fatalf("the oldest unpaid date comes first: got %v, want %v", got, want)
+	}
+}
+
+func TestIsOccurrence(t *testing.T) {
+	bill := RecurringBill{Frequency: BillMonthly, DueDay: 31, CreatedAt: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}
+	for date, want := range map[string]bool{"2026-08-31": true, "2026-09-30": true, "2026-09-29": false, "2026-10-30": false, "2026-07-31": false, "2027-02-28": true} {
+		due, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bill.IsOccurrence(due, time.UTC); got != want {
+			t.Errorf("%s: got %v, want %v", date, got, want)
+		}
 	}
 }

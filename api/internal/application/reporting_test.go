@@ -16,7 +16,7 @@ func reportingFixture(now time.Time) (*application.ReportingService, *applicatio
 	categories := testkit.NewCategories()
 	txs := testkit.NewTransactions(accounts)
 	budgets := testkit.NewBudgets()
-	bills := &testkit.Bills{NextErr: domain.ErrNotFound}
+	bills := &testkit.Bills{}
 	goals := testkit.NewGoals()
 	clock := testkit.Clock{Time: now}
 	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
@@ -160,9 +160,8 @@ func TestDashboardMatchesPlanningServiceSafeToSpend(t *testing.T) {
 	svc, planning, accounts, _, _, _, bills, goals := reportingFixture(now)
 	ctx := context.Background()
 	_, _ = accounts.Create(ctx, domain.FinancialAccount{ID: "a1", UserID: "u1", Spendable: true, InitialBalance: 5_000_000})
-	bills.NextErr = domain.ErrNotFound
-	bills.Upcoming = 1_000_000
-	goals.Remaining = 500_000
+	bills.Items = []domain.RecurringBill{{ID: "bill1", UserID: "u1", Amount: 1_000_000, DueDay: 20, Frequency: domain.BillMonthly, Active: true, CreatedAt: now}}
+	goals.Items["g1"] = domain.SavingGoal{ID: "g1", UserID: "u1", TargetAmount: 9_000_000, MonthlyCommitment: 500_000, Status: domain.GoalActive}
 	user := domain.User{ID: "u1", Payday: 25, MinimumBuffer: 250_000}
 
 	want, err := planning.SafeToSpend(ctx, user, now)
@@ -182,8 +181,13 @@ func TestDashboardMatchesPlanningServiceSafeToSpend(t *testing.T) {
 	if got.SafeToSpendUntilPayday != want.UntilPayday {
 		t.Fatalf("safe-to-spend until payday mismatch: %d != %d", got.SafeToSpendUntilPayday, want.UntilPayday)
 	}
-	if got.DaysUntilPayday != want.DaysRemaining {
-		t.Fatalf("days until payday mismatch: %d != %d", got.DaysUntilPayday, want.DaysRemaining)
+	// 5.000.000 - 1.000.000 bill - 500.000 savings - 250.000 buffer.
+	if got.SafeToSpendUntilPayday != 3_250_000 {
+		t.Fatalf("safe-to-spend until payday: got %d, want 3250000", got.SafeToSpendUntilPayday)
+	}
+	// 15 to 25 July: 11 days counting both, payday is 10 days away.
+	if want.DaysRemaining != 11 || got.DaysUntilPayday != 10 {
+		t.Fatalf("got %d days remaining and %d until payday, want 11 and 10", want.DaysRemaining, got.DaysUntilPayday)
 	}
 }
 

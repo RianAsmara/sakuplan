@@ -51,10 +51,12 @@ func newTestServer() (*Server, *testFixtures) {
 	sessions := testkit.NewSessions()
 	accounts := testkit.NewAccounts()
 	categories := testkit.NewCategories()
-	transactions := testkit.NewTransactions(accounts)
 	budgets := testkit.NewBudgets()
-	bills := &testkit.Bills{NextErr: domain.ErrNotFound}
+	bills := &testkit.Bills{}
+	transactions := testkit.NewTransactions(accounts)
+	transactions.Bills = bills
 	goals := testkit.NewGoals()
+	goals.Transactions = transactions
 	refresh := &testkit.Refresh{}
 	access := testAccess{}
 

@@ -60,7 +60,7 @@ func seedFullUser(t *testing.T, store *postgres.Store, clock fixedClock, email s
 	draft, err := application.NewBudgetService(postgres.NewBudgetRepo(store), categories, audits, store, clock, ids).CreateDraft(ctx, user.ID, application.CreateBudgetInput{StartDate: clock.now, EndDate: clock.now, ExpectedIncome: 1000, Allocations: map[string]domain.Money{category.ID: 100}})
 	must(err)
 	billService := application.NewBillService(bills, accounts, categories, transactions, store, clock, ids)
-	bill, err := billService.Create(ctx, user.ID, domain.RecurringBill{Name: "Listrik", Amount: 1000, DueDay: 10, CategoryID: category.ID, AccountID: account.ID})
+	bill, err := billService.Create(ctx, user.ID, domain.RecurringBill{Name: "Listrik", Amount: 1000, DueDay: clock.now.Day(), CategoryID: category.ID, AccountID: account.ID})
 	must(err)
 	_, err = billService.MarkPaid(ctx, user.ID, application.MarkBillPaidInput{BillID: bill.ID, DueDate: clock.now, IdempotencyKey: "seed-bill-paid"})
 	must(err)

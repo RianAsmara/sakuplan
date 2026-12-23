@@ -29,12 +29,9 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 	if at.IsZero() {
 		at = s.clock.Now()
 	}
-	if user.Timezone != "" {
-		location, err := time.LoadLocation(user.Timezone)
-		if err != nil {
-			return domain.Dashboard{}, domain.ErrInvalidInput
-		}
-		at = at.In(location)
+	at, err := inUserTimezone(user, at)
+	if err != nil {
+		return domain.Dashboard{}, err
 	}
 
 	sts, err := s.planning.SafeToSpend(ctx, user, at)
@@ -42,13 +39,13 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 		return domain.Dashboard{}, err
 	}
 
-	windowStart, windowEnd := monthBounds(at)
+	firstDate, lastDate := monthDates(at)
 	allocated := map[string]bool{}
 	var budgetTotal domain.Money
 	active, err := s.budgets.GetActive(ctx, user.ID, at)
 	switch {
 	case err == nil:
-		windowStart, windowEnd = active.StartDate, active.EndDate
+		firstDate, lastDate = active.StartDate, active.EndDate
 		amounts := make([]domain.Money, 0, len(active.Allocations))
 		for _, alloc := range active.Allocations {
 			amounts = append(amounts, alloc.Amount)
@@ -65,7 +62,8 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 		return domain.Dashboard{}, err
 	}
 
-	spent, err := s.transactions.SpentByCategory(ctx, user.ID, windowStart, windowEnd.AddDate(0, 0, 1))
+	start, end := datesIn(firstDate, lastDate, at.Location())
+	spent, err := s.transactions.SpentByCategory(ctx, user.ID, start, end)
 	if err != nil {
 		return domain.Dashboard{}, err
 	}
@@ -84,14 +82,8 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 	}
 	topCategories := topSpendCategories(spent, names, 5)
 
-	var upcomingBill *domain.UpcomingBill
-	bill, due, err := s.bills.NextDue(ctx, user.ID, at, at.AddDate(1, 0, 0))
-	switch {
-	case err == nil:
-		upcomingBill = &domain.UpcomingBill{BillID: bill.ID, Name: bill.Name, Amount: bill.Amount, DueDate: due}
-	case errors.Is(err, domain.ErrNotFound):
-		// no bill due within the lookahead window
-	default:
+	bills, err := s.bills.List(ctx, user.ID, true)
+	if err != nil {
 		return domain.Dashboard{}, err
 	}
 
@@ -119,16 +111,18 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 		LiquidBalance:          sts.LiquidBalance,
 		SafeToSpendToday:       sts.Daily,
 		SafeToSpendUntilPayday: sts.UntilPayday,
-		DaysUntilPayday:        sts.DaysRemaining,
+		DaysUntilPayday:        sts.DaysRemaining - 1,
 		BudgetTotal:            budgetTotal,
 		BudgetUsed:             budgetUsed,
 		BudgetRemaining:        budgetTotal - budgetUsed,
-		UpcomingBill:           upcomingBill,
+		UpcomingBill:           nextBill(bills, at.Location()),
 		Goals:                  goalProgress,
 		TopCategories:          topCategories,
 	}, nil
 }
 
+// CashFlowInput takes Start and End as calendar dates in the user's timezone,
+// both included. Each defaults to the edge of the current month.
 type CashFlowInput struct {
 	Start   time.Time
 	End     time.Time
@@ -136,13 +130,9 @@ type CashFlowInput struct {
 }
 
 func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in CashFlowInput) (domain.CashFlowReport, error) {
-	now := s.clock.Now()
-	if user.Timezone != "" {
-		location, err := time.LoadLocation(user.Timezone)
-		if err != nil {
-			return domain.CashFlowReport{}, domain.ErrInvalidInput
-		}
-		now = now.In(location)
+	now, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return domain.CashFlowReport{}, err
 	}
 
 	groupBy := in.GroupBy
@@ -153,15 +143,18 @@ func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in Ca
 		return domain.CashFlowReport{}, domain.ErrInvalidInput
 	}
 
-	start, end := in.Start, in.End
-	if start.IsZero() || end.IsZero() {
-		start, end = monthBounds(now)
+	firstDate, lastDate := monthDates(now)
+	if !in.Start.IsZero() {
+		firstDate = in.Start
 	}
-	start, end = startOfDay(start), startOfDay(end)
-	if err := domain.ValidateDateRange(start, end); err != nil {
+	if !in.End.IsZero() {
+		lastDate = in.End
+	}
+	start, queryEnd := datesIn(firstDate, lastDate, now.Location())
+	end := startOfDateIn(lastDate, now.Location())
+	if err = domain.ValidateDateRange(start, end); err != nil {
 		return domain.CashFlowReport{}, err
 	}
-	queryEnd := end.AddDate(0, 0, 1)
 
 	spent, err := s.transactions.SpentByCategory(ctx, user.ID, start, queryEnd)
 	if err != nil {
@@ -216,7 +209,7 @@ func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in Ca
 		NetCashFlow:       income - expenses,
 		CategoryBreakdown: categoryBreakdown,
 		BudgetVsActual:    budgetVsActual,
-		Trend:             buildTrend(raw, start, end, groupBy),
+		Trend:             buildTrend(raw, firstDate, lastDate, groupBy, now.Location()),
 	}, nil
 }
 
@@ -271,10 +264,16 @@ func (s *ReportingService) Export(ctx context.Context, user domain.User) (domain
 	}, nil
 }
 
-func monthBounds(at time.Time) (time.Time, time.Time) {
-	start := time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, at.Location())
-	end := start.AddDate(0, 1, -1)
-	return start, end
+// nextBill is the bill with the oldest unpaid due date, which may be overdue.
+func nextBill(bills []domain.RecurringBill, location *time.Location) *domain.UpcomingBill {
+	var next *domain.UpcomingBill
+	for _, bill := range bills {
+		due := startOfDateIn(bill.NextUnpaidOccurrence(location), location)
+		if next == nil || due.Before(next.DueDate) {
+			next = &domain.UpcomingBill{BillID: bill.ID, Name: bill.Name, Amount: bill.Amount, DueDate: due}
+		}
+	}
+	return next
 }
 
 func topSpendCategories(spent map[string]domain.Money, names map[string]string, limit int) []domain.CategorySpend {
@@ -316,15 +315,18 @@ func nextTrendBucket(t time.Time, groupBy string) time.Time {
 	}
 }
 
-func buildTrend(raw []domain.TrendPoint, start, end time.Time, groupBy string) []domain.CashFlowTrendPoint {
-	byBucket := make(map[int64]domain.TrendPoint, len(raw))
+// buildTrend fills the gaps. Buckets are matched by calendar date, because the
+// instant a date starts is ambiguous where clocks change at midnight.
+func buildTrend(raw []domain.TrendPoint, first, last time.Time, groupBy string, location *time.Location) []domain.CashFlowTrendPoint {
+	byBucket := make(map[time.Time]domain.TrendPoint, len(raw))
 	for _, p := range raw {
-		byBucket[p.BucketStart.UTC().Unix()] = p
+		byBucket[domain.CalendarDate(p.BucketStart.In(location))] = p
 	}
 	out := []domain.CashFlowTrendPoint{}
-	for cursor := trendBucketStart(start, groupBy); !cursor.After(end); cursor = nextTrendBucket(cursor, groupBy) {
-		p := byBucket[cursor.UTC().Unix()]
-		out = append(out, domain.CashFlowTrendPoint{BucketStart: cursor, Income: p.Income, Expenses: p.Expenses, Net: p.Income - p.Expenses})
+	last = domain.CalendarDate(last)
+	for bucket := trendBucketStart(domain.CalendarDate(first), groupBy); !bucket.After(last); bucket = nextTrendBucket(bucket, groupBy) {
+		p := byBucket[bucket]
+		out = append(out, domain.CashFlowTrendPoint{BucketStart: startOfDateIn(bucket, location), Income: p.Income, Expenses: p.Expenses, Net: p.Income - p.Expenses})
 	}
 	return out
 }

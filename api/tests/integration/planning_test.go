@@ -44,7 +44,7 @@ func TestPostgresPlanningSkipsPaidBills(t *testing.T) {
 		return bill
 	}
 	electricity := newBill("Listrik", 150_000, 10, domain.BillMonthly)
-	newBill("Internet", 300_000, 20, domain.BillMonthly)
+	internet := newBill("Internet", 300_000, 20, domain.BillMonthly)
 
 	billService := application.NewBillService(bills, accounts, categories, postgres.NewTransactionRepo(store), store, clock, ids)
 	planning := application.NewPlanningService(accounts, postgres.NewBudgetRepo(store), bills, postgres.NewGoalRepo(store), clock)
@@ -65,12 +65,12 @@ func TestPostgresPlanningSkipsPaidBills(t *testing.T) {
 		}
 	}
 	pay(electricity, time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC), "pay-electricity-sep")
-	total, err := bills.UpcomingTotal(ctx, user.ID, now, time.Date(2026, 8, 25, 0, 0, 0, 0, jakarta))
+	partly, err := planning.SafeToSpend(ctx, user, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if total != 450_000 {
-		t.Fatalf("paying September must keep August reserved, got %d", total)
+	if partly.UpcomingBills != 450_000 {
+		t.Fatalf("paying September must keep August reserved, got %d", partly.UpcomingBills)
 	}
 
 	pay(electricity, time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), "pay-electricity-aug")
@@ -81,19 +81,22 @@ func TestPostgresPlanningSkipsPaidBills(t *testing.T) {
 	if after.UpcomingBills != 300_000 {
 		t.Fatalf("expected only the unpaid bill to be reserved, got %+v", after)
 	}
-	next, due, err := bills.NextDue(ctx, user.ID, now, now.AddDate(1, 0, 0))
-	if err != nil {
-		t.Fatal(err)
+	reporting := application.NewReportingService(accounts, postgres.NewBudgetRepo(store), bills, postgres.NewGoalRepo(store), categories, postgres.NewTransactionRepo(store), planning, clock)
+	nextDue := func() (string, time.Time) {
+		t.Helper()
+		dashboard, dashboardErr := reporting.Dashboard(ctx, user, now)
+		if dashboardErr != nil {
+			t.Fatal(dashboardErr)
+		}
+		return dashboard.UpcomingBill.Name, dashboard.UpcomingBill.DueDate
 	}
-	if next.Name != "Internet" || due.Format(time.DateOnly) != "2026-08-20" {
-		t.Fatalf("expected Internet on 2026-08-20, got %s on %v", next.Name, due)
+	next, due := nextDue()
+	if next != "Internet" || due.Format(time.DateOnly) != "2026-08-20" {
+		t.Fatalf("expected Internet on 2026-08-20, got %s on %v", next, due)
 	}
-	pay(next, due, "pay-internet-aug")
-	next, due, err = bills.NextDue(ctx, user.ID, now, now.AddDate(1, 0, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if next.Name != "Internet" || due.Format(time.DateOnly) != "2026-09-20" {
-		t.Fatalf("expected Internet to move on to 2026-09-20, got %s on %v", next.Name, due)
+	pay(internet, due, "pay-internet-aug")
+	next, due = nextDue()
+	if next != "Internet" || due.Format(time.DateOnly) != "2026-09-20" {
+		t.Fatalf("expected Internet to move on to 2026-09-20, got %s on %v", next, due)
 	}
 }

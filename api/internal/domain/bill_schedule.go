@@ -1,39 +1,94 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
-// NextUnpaidOccurrence returns the bill's first due date within [from, to] that
-// has not been paid. paid holds the due dates already paid, as YYYY-MM-DD.
+// A bill's schedule is a list of calendar dates, written as midnight UTC like
+// date columns are read back. location is the user's; it decides on which day
+// the bill was created, and nothing is owed for a date before that day.
 //
-// Weekly and yearly bills store no weekday or month, so the latest payment is
-// their only anchor: the next one is due a whole period after it. Until a first
-// payment exists, a weekly bill is due at from and a yearly one on its due day.
-func (b RecurringBill) NextUnpaidOccurrence(from, to time.Time, paid map[string]bool) (time.Time, bool) {
-	if b.Frequency == BillWeekly {
-		due := from
-		if b.LastPaidDueDate != nil {
-			y, m, d := b.LastPaidDueDate.Date()
-			due = time.Date(y, m, d+7, 0, 0, 0, 0, from.Location())
-			for due.Before(from) {
-				due = due.AddDate(0, 0, 7)
-			}
+//   - monthly: the due day of every month
+//   - yearly: the first such date, then the same month every year
+//   - weekly: the creation day, then every seven days
+//
+// A due day the month does not have moves to the month's last day. Weekly and
+// yearly bills cannot be created yet; they store no weekday or month, so the
+// creation day is their anchor.
+
+// Occurrences lists the due dates in [from, through], paid or not.
+func (b RecurringBill) Occurrences(from, through time.Time, location *time.Location) []time.Time {
+	from, through = CalendarDate(from), CalendarDate(through)
+	var out []time.Time
+	for due := range b.schedule(location) {
+		if due.After(through) {
+			break
 		}
-		return due, !due.After(to)
+		if !due.Before(from) {
+			out = append(out, due)
+		}
 	}
-	for cursor := time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, from.Location()); !cursor.After(to); cursor = cursor.AddDate(0, 1, 0) {
-		last := cursor.AddDate(0, 1, -1).Day()
-		due := cursor.AddDate(0, 0, min(b.DueDay, last)-1)
-		if due.Before(from) || due.After(to) || paid[due.Format(time.DateOnly)] {
-			continue
-		}
-		if b.Frequency == BillYearly && b.LastPaidDueDate != nil && monthsBetween(*b.LastPaidDueDate, due) < 12 {
-			continue
-		}
-		return due, true
-	}
-	return time.Time{}, false
+	return out
 }
 
-func monthsBetween(from, to time.Time) int {
-	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
+// UnpaidOccurrences lists every unpaid due date up to and including through,
+// oldest first. Overdue dates are part of it.
+func (b RecurringBill) UnpaidOccurrences(through time.Time, location *time.Location) []time.Time {
+	return slices.DeleteFunc(b.Occurrences(time.Time{}, through, location), b.paid)
+}
+
+// NextUnpaidOccurrence is the oldest unpaid due date. It may be in the past.
+func (b RecurringBill) NextUnpaidOccurrence(location *time.Location) time.Time {
+	for due := range b.schedule(location) {
+		if !b.paid(due) {
+			return due
+		}
+	}
+	return time.Time{} // unreachable: a schedule never ends
+}
+
+func (b RecurringBill) IsOccurrence(due time.Time, location *time.Location) bool {
+	return len(b.Occurrences(due, due, location)) == 1
+}
+
+func (b RecurringBill) paid(due time.Time) bool {
+	return slices.ContainsFunc(b.PaidDueDates, func(p time.Time) bool { return CalendarDate(p).Equal(due) })
+}
+
+// schedule yields the due dates in order, without end.
+func (b RecurringBill) schedule(location *time.Location) func(yield func(time.Time) bool) {
+	return func(yield func(time.Time) bool) {
+		created := CalendarDate(b.CreatedAt.In(location))
+		if b.Frequency == BillWeekly {
+			for due := created; yield(due); due = due.AddDate(0, 0, 7) {
+			}
+			return
+		}
+		step := time.Month(1)
+		if b.Frequency == BillYearly {
+			step = 12
+		}
+		month := created.Month()
+		if DateWithClampedDay(created.Year(), month, b.DueDay).Before(created) {
+			month++
+		}
+		for yield(DateWithClampedDay(created.Year(), month, b.DueDay)) {
+			month += step
+		}
+	}
+}
+
+// CalendarDate drops time and zone, matching how date columns are read back.
+// Two calendar dates compare as dates, whatever zone they came from.
+func CalendarDate(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// DateWithClampedDay is a calendar date. A day the month does not have moves to
+// the month's last day. Months past December continue into the next year.
+func DateWithClampedDay(year int, month time.Month, day int) time.Time {
+	last := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	return time.Date(year, month, min(day, last), 0, 0, 0, 0, time.UTC)
 }

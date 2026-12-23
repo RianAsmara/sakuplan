@@ -12,7 +12,11 @@ import (
 	"github.com/sakuplan/api/internal/testkit"
 )
 
-var jakarta = time.FixedZone("WIB", 7*3600)
+var (
+	jakarta = time.FixedZone("WIB", 7*3600)
+	// billCreated keeps July 2026 the first due month in these tests.
+	billCreated = time.Date(2026, 6, 26, 0, 0, 0, 0, time.UTC)
+)
 
 type notificationFixture struct {
 	svc        *application.NotificationService
@@ -76,6 +80,7 @@ func wantMessages(t *testing.T, got []string, want ...string) {
 func TestScanBillReminder(t *testing.T) {
 	const message = "Tagihan Listrik sebesar Rp1.250.000 jatuh tempo pada 25 Juli 2026."
 	paidJuly := time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
+	paidAugust := time.Date(2026, 8, 25, 0, 0, 0, 0, time.UTC)
 	paidJune := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name string
@@ -89,12 +94,13 @@ func TestScanBillReminder(t *testing.T) {
 		{"on the due date", time.Date(2026, 7, 25, 23, 0, 0, 0, jakarta), nil, []string{message}},
 		{"after the due date", time.Date(2026, 7, 26, 9, 0, 0, 0, jakarta), nil, nil},
 		{"period already paid", time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta), &paidJuly, nil},
+		{"a later period paid first", time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta), &paidAugust, []string{message}},
 		{"only the previous period paid", time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta), &paidJune, []string{message}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newNotificationFixture(t)
-			f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Listrik", Amount: 1_250_000, DueDay: 25, Frequency: domain.BillMonthly, ReminderDays: 3, Active: true}}
+			f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Listrik", Amount: 1_250_000, DueDay: 25, Frequency: domain.BillMonthly, ReminderDays: 3, Active: true, CreatedAt: billCreated}}
 			if tc.paid != nil {
 				f.bills.Occurrences = []domain.BillOccurrence{{BillID: "b1", UserID: "u1", DueDate: *tc.paid}}
 			}
@@ -107,7 +113,7 @@ func TestScanBillReminder(t *testing.T) {
 
 func TestScanBillReminderClampsShortMonth(t *testing.T) {
 	f := newNotificationFixture(t)
-	f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Kos", Amount: 500, DueDay: 31, Frequency: domain.BillMonthly, ReminderDays: 1, Active: true}}
+	f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Kos", Amount: 500, DueDay: 31, Frequency: domain.BillMonthly, ReminderDays: 1, Active: true, CreatedAt: billCreated}}
 	f.scan(t, time.Date(2027, 2, 27, 9, 0, 0, 0, jakarta))
 	wantMessages(t, f.messages(domain.NotificationBillReminder), "Tagihan Kos sebesar Rp500 jatuh tempo pada 28 Februari 2027.")
 }
@@ -157,9 +163,9 @@ func TestScanDailySpending(t *testing.T) {
 			f.spend("a", "cash", 60_000, now)
 			f.spend("b", "cash", 40_001, now)
 		}, []string{"Pengeluaran hari ini Rp100.001 melebihi batas aman harian Rp100.000."}},
-		{"no spending with a negative safe amount", func(f *notificationFixture) { f.goals.Remaining = 900_000 }, nil},
+		{"no spending with a negative safe amount", func(f *notificationFixture) { f.commit(900_000) }, nil},
 		{"any spending with a negative safe amount", func(f *notificationFixture) {
-			f.goals.Remaining = 900_000
+			f.commit(900_000)
 			f.spend("a", "cash", 1, now)
 		}, []string{"Pengeluaran hari ini Rp1 melebihi batas aman harian Rp0."}},
 		{"yesterday does not count as today", func(f *notificationFixture) {
@@ -169,8 +175,19 @@ func TestScanDailySpending(t *testing.T) {
 		{"spending from an account outside the balance is not added back", func(f *notificationFixture) {
 			f.spend("a", "savings", 300_000, now)
 		}, []string{"Pengeluaran hari ini Rp300.000 melebihi batas aman harian Rp100.000."}},
+		// 200.000 due yesterday is still owed: 200.000 / 4 = 50.000 a day.
+		{"overdue bill stays reserved", func(f *notificationFixture) {
+			f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 21, Frequency: domain.BillMonthly, Active: true, CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}}
+			f.spend("a", "cash", 50_001, now)
+		}, []string{"Pengeluaran hari ini Rp50.001 melebihi batas aman harian Rp50.000."}},
+		// Paying August first does not settle July.
+		{"paying a later month first keeps this month reserved", func(f *notificationFixture) {
+			f.addPaidBill(now)
+			f.bills.Occurrences[0].DueDate = time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC)
+			f.spend("a", "cash", 1, now)
+		}, []string{"Pengeluaran hari ini Rp1 melebihi batas aman harian Rp0."}},
 		// 200.000 reserved for the bill leaves 200.000 / 4 = 50.000 a day, before
-		// and after it is paid, even though UpcomingTotal still counts it.
+		// and after it is paid.
 		{"paid bill is neither spending nor deducted twice", func(f *notificationFixture) {
 			f.addPaidBill(now)
 			f.spend("a", "cash", 50_000, now)
@@ -180,7 +197,7 @@ func TestScanDailySpending(t *testing.T) {
 			f.spend("a", "cash", 50_001, now)
 		}, []string{"Pengeluaran hari ini Rp50.001 melebihi batas aman harian Rp50.000."}},
 		{"unpaid bill stays reserved", func(f *notificationFixture) {
-			f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 24, Frequency: domain.BillMonthly, Active: true}}
+			f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 24, Frequency: domain.BillMonthly, Active: true, CreatedAt: billCreated}}
 			f.spend("a", "cash", 50_001, now)
 		}, []string{"Pengeluaran hari ini Rp50.001 melebihi batas aman harian Rp50.000."}},
 	}
@@ -197,9 +214,13 @@ func TestScanDailySpending(t *testing.T) {
 	}
 }
 
+// commit adds a goal with a monthly commitment and nothing saved yet.
+func (f *notificationFixture) commit(monthly domain.Money) {
+	f.goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u1", TargetAmount: 10 * monthly, MonthlyCommitment: monthly, Status: domain.GoalActive}
+}
+
 func (f *notificationFixture) addPaidBill(at time.Time) {
-	f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 24, Frequency: domain.BillMonthly, Active: true}}
-	f.bills.Upcoming = 200_000
+	f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 24, Frequency: domain.BillMonthly, Active: true, CreatedAt: billCreated}}
 	f.spend("bill-payment", "cash", 200_000, at)
 	f.bills.Occurrences = []domain.BillOccurrence{{BillID: "b", UserID: "u1", DueDate: time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC), TransactionID: "bill-payment"}}
 }
@@ -259,7 +280,7 @@ func TestScanWeeklySummary(t *testing.T) {
 
 func TestScanSkipsDisabledTypesAndInactiveUsers(t *testing.T) {
 	f := newNotificationFixture(t)
-	f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Listrik", Amount: 1, DueDay: 25, Frequency: domain.BillMonthly, ReminderDays: 3, Active: true}}
+	f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Listrik", Amount: 1, DueDay: 25, Frequency: domain.BillMonthly, ReminderDays: 3, Active: true, CreatedAt: billCreated}}
 	at := time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta)
 	prefs := domain.DefaultNotificationPreferences()
 	prefs.BillReminder = false
