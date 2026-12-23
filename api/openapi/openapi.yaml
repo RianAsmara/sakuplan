@@ -18,6 +18,8 @@ tags:
   - name: Goals
   - name: Planning
   - name: Reporting
+  - name: Sessions
+  - name: Notifications
 paths:
   /healthz:
     get:
@@ -144,6 +146,119 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
         '422': { $ref: '#/components/responses/Error' }
+  /v1/me/deletion:
+    post:
+      tags: [Authentication]
+      operationId: requestAccountDeletion
+      description: >-
+        Marks the account deletion_pending, revokes every session and schedules
+        an asynchronous purge after the configured grace period (USER-004).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountDeletionRequest' }
+      responses:
+        '202':
+          description: Deletion scheduled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountDeletion' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /v1/sessions:
+    get:
+      tags: [Sessions]
+      operationId: listSessions
+      responses:
+        '200':
+          description: Active sessions, current session first, then most recently active.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Session' }
+  /v1/sessions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    delete:
+      tags: [Sessions]
+      operationId: revokeSession
+      responses:
+        '204': { description: Session revoked. }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: In-app notifications, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  meta:
+                    type: object
+                    required: [unread_count]
+                    properties:
+                      next_cursor: { type: string }
+                      unread_count: { type: integer, minimum: 0 }
+  /v1/notifications/{id}/read:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      description: Idempotent. Marking an already-read notification keeps its original read_at.
+      responses:
+        '200':
+          description: Notification after the update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/notification-preferences:
+    get:
+      tags: [Notifications]
+      operationId: getNotificationPreferences
+      responses:
+        '200':
+          description: Preferences. Every type is enabled until changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+    put:
+      tags: [Notifications]
+      operationId: updateNotificationPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationPreferences' }
+      responses:
+        '200':
+          description: Stored preferences.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        '400': { $ref: '#/components/responses/Error' }
   /v1/accounts:
     get:
       tags: [Accounts]
@@ -371,6 +486,33 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Budget' }
         '404': { $ref: '#/components/responses/Error' }
+  /v1/budgets/{id}/allocations/{category_id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+      - in: path
+        name: category_id
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Budgets]
+      operationId: setBudgetAllocation
+      description: >-
+        Sets one expense category's allocation, adding it when absent. Allowed on
+        draft and active budgets. Runs the budget activation validators (BUD-004).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetBudgetAllocationRequest' }
+      responses:
+        '200':
+          description: Budget after the update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /v1/bills:
     get:
       tags: [Bills]
@@ -498,6 +640,50 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Recommendation' }
+  /v1/planning/suggestions:
+    get:
+      tags: [Planning]
+      operationId: listBudgetSuggestions
+      description: >-
+        Pending allocation suggestions for the active budget. Amounts come from the
+        deterministic engine; only `explanation` may be AI-written. Empty when there
+        is no active budget.
+      responses:
+        '200':
+          description: Pending suggestions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/BudgetSuggestion' }
+  /v1/planning/suggestions/{id}/apply:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      tags: [Planning]
+      operationId: applyBudgetSuggestion
+      responses:
+        '200':
+          description: Budget after applying the suggested allocation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/planning/suggestions/{id}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      tags: [Planning]
+      operationId: dismissBudgetSuggestion
+      responses:
+        '204': { description: Suggestion dismissed. }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /v1/dashboard:
     get:
       tags: [Reporting]
@@ -523,7 +709,7 @@ paths:
           description: Defaults to the last day of the current calendar month.
         - in: query
           name: group_by
-          schema: { type: string, enum: [day, week], default: day }
+          schema: { type: string, enum: [day, week, month], default: day }
       responses:
         '200':
           description: Cash-flow report using the same ledger rules as account and budget summaries.
@@ -945,7 +1131,7 @@ components:
       properties:
         start: { type: string, format: date-time }
         end: { type: string, format: date-time }
-        group_by: { type: string, enum: [day, week] }
+        group_by: { type: string, enum: [day, week, month] }
         income: { $ref: '#/components/schemas/Money' }
         expenses: { $ref: '#/components/schemas/Money' }
         net_cash_flow: { $ref: '#/components/schemas/Money' }
@@ -982,6 +1168,66 @@ components:
         goals:
           type: array
           items: { $ref: '#/components/schemas/Goal' }
+    AccountDeletionRequest:
+      type: object
+      required: [confirmation]
+      properties:
+        confirmation: { type: string, const: HAPUS }
+    AccountDeletion:
+      type: object
+      required: [status, scheduled_for]
+      properties:
+        status: { type: string, const: deletion_pending }
+        scheduled_for: { type: string, format: date-time }
+    Session:
+      type: object
+      required: [id, user_agent, last_active_at, created_at, current]
+      properties:
+        id: { type: string, format: uuid, description: Stable across refresh-token rotation. }
+        user_agent: { type: string }
+        last_active_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        current: { type: boolean }
+    NotificationType:
+      type: string
+      enum: [bill_reminder, budget_80, budget_exceeded, daily_spending, goal_behind, weekly_summary]
+    Notification:
+      type: object
+      required: [id, type, message, read_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        message: { type: string }
+        read_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    NotificationPreferences:
+      type: object
+      required: [bill_reminder, budget_80, budget_exceeded, daily_spending, goal_behind, weekly_summary]
+      properties:
+        bill_reminder: { type: boolean }
+        budget_80: { type: boolean }
+        budget_exceeded: { type: boolean }
+        daily_spending: { type: boolean }
+        goal_behind: { type: boolean }
+        weekly_summary: { type: boolean }
+    SetBudgetAllocationRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+    BudgetSuggestion:
+      type: object
+      required: [id, kind, category_id, category_name, current_amount, suggested_amount, reason_code, explanation, explanation_source]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [new, update] }
+        category_id: { type: string, format: uuid }
+        category_name: { type: string }
+        current_amount: { $ref: '#/components/schemas/Money' }
+        suggested_amount: { $ref: '#/components/schemas/Money' }
+        reason_code: { type: string, enum: [SPENDING_ABOVE_ALLOCATION, SPENDING_WITHOUT_ALLOCATION, SPENDING_BELOW_ALLOCATION] }
+        explanation: { type: string }
+        explanation_source: { type: string, enum: [template, ai] }
     ErrorEnvelope:
       type: object
       required: [error]
