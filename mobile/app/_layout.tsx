@@ -4,9 +4,11 @@ import { TamaguiProvider, Theme, YStack, Spinner } from 'tamagui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import tamaguiConfig from '../tamagui.config'
+import { clearCacheOnUserChange } from '../src/auth/clearCacheOnUserChange'
 import { useAppFontsLoaded } from '../src/theme/fonts'
 
 const queryClient = new QueryClient()
+clearCacheOnUserChange(queryClient)
 
 export default function RootLayout() {
   const fontsLoaded = useAppFontsLoaded()

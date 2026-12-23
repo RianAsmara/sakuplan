@@ -1,7 +1,7 @@
 import axios, { AxiosError, AxiosHeaders, create as createAxiosClient } from 'axios'
 import { installAuthInterceptors, shouldAttemptRefresh, buildRetryConfig } from './refreshInterceptor'
 import { useAuthStore } from '../auth/store'
-import { getRefreshToken } from '../auth/secureTokens'
+import { clearRefreshToken, getRefreshToken } from '../auth/secureTokens'
 
 jest.mock('../auth/secureTokens')
 jest.mock('./appHeaders', () => ({ APP_HEADERS: { 'User-Agent': 'SakuPlan/test' } }))
@@ -134,5 +134,56 @@ describe('installAuthInterceptors', () => {
 
     expect(calls).toBe(2)
     expect(refreshSpy).toHaveBeenCalledTimes(1)
+  })
+
+  function clientRejecting(token: string) {
+    const client = createAxiosClient({
+      baseURL: baseUrl,
+      adapter: async (config) => {
+        const response = { data: {}, statusText: '', headers: {}, config }
+        if (AxiosHeaders.from(config.headers).get('Authorization') === `Bearer ${token}`) {
+          throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, {
+            ...response,
+            status: 401,
+          })
+        }
+        return { ...response, status: 200 }
+      },
+    })
+    installAuthInterceptors(client, baseUrl)
+    return client
+  }
+
+  it('shares one refresh between parallel requests, because refresh tokens are single use', async () => {
+    ;(getRefreshToken as jest.Mock).mockResolvedValue('refresh-token-1')
+    const refreshSpy = jest.spyOn(axios, 'post').mockResolvedValue({
+      data: { access_token: 'new-token', refresh_token: 'refresh-token-2', user: { id: 'u1' } },
+    } as never)
+    const client = clientRejecting('old-token')
+
+    const responses = await Promise.all([
+      client.get('/v1/dashboard'),
+      client.get('/v1/bills'),
+      client.get('/v1/notifications'),
+    ])
+
+    expect(responses.map((response) => response.status)).toEqual([200, 200, 200])
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['ends the session when the refresh token is rejected', { status: 401 }, null],
+    ['keeps the session when the server fails', { status: 503 }, 'old-token'],
+    ['keeps the session when offline', undefined, 'old-token'],
+  ])('%s', async (_name, response, expectedToken) => {
+    ;(getRefreshToken as jest.Mock).mockResolvedValue('refresh-token-1')
+    jest
+      .spyOn(axios, 'post')
+      .mockRejectedValue(new AxiosError('failed', undefined, undefined, undefined, response as never))
+
+    await expect(clientRejecting('old-token').get('/v1/me')).rejects.toBeDefined()
+
+    expect(useAuthStore.getState().accessToken).toBe(expectedToken)
+    expect(clearRefreshToken).toHaveBeenCalledTimes(expectedToken ? 0 : 1)
   })
 })

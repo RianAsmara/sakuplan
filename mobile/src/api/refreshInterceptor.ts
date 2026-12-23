@@ -1,5 +1,6 @@
 import axios, {
   AxiosHeaders,
+  isAxiosError,
   type AxiosError,
   type AxiosInstance,
   type InternalAxiosRequestConfig,
@@ -15,11 +16,17 @@ export function shouldAttemptRefresh(status: number | undefined, alreadyRetried:
   return status === 401 && !alreadyRetried
 }
 
-async function refreshSession(baseUrl: string): Promise<string | null> {
-  const refreshToken = await getRefreshToken()
-  if (!refreshToken) return null
+type RefreshResult =
+  | { kind: 'refreshed'; accessToken: string }
+  /** The server rejected the refresh token, or there is none: the session is over. */
+  | { kind: 'expired' }
+  /** No usable answer (offline, timeout, 5xx, 429): the session may still be valid. */
+  | { kind: 'unavailable' }
 
+async function requestNewSession(baseUrl: string): Promise<RefreshResult> {
   try {
+    const refreshToken = await getRefreshToken()
+    if (!refreshToken) return { kind: 'expired' }
     const { data } = await axios.post<components['schemas']['TokenPair']>(
       `${baseUrl}/v1/auth/refresh`,
       { refresh_token: refreshToken },
@@ -27,13 +34,26 @@ async function refreshSession(baseUrl: string): Promise<string | null> {
     )
     await saveRefreshToken(data.refresh_token)
     useAuthStore.getState().setSession(data.access_token, data.user)
-    return data.access_token
-  } catch {
-    // Treat any failure (invalid/expired token, network error, malformed
-    // response, etc.) as a failed refresh - the caller clears the session
-    // either way.
-    return null
+    return { kind: 'refreshed', accessToken: data.access_token }
+  } catch (error) {
+    const status = isAxiosError(error) ? error.response?.status : undefined
+    const rejected = status !== undefined && status >= 400 && status < 500 && status !== 429
+    return { kind: rejected ? 'expired' : 'unavailable' }
   }
+}
+
+let pendingRefresh: Promise<RefreshResult> | null = null
+
+/**
+ * Refresh tokens are single use, and the API revokes the whole session when one
+ * is used twice. A screen's parallel requests all fail together when the access
+ * token expires, so they must share one refresh.
+ */
+function refreshSession(baseUrl: string): Promise<RefreshResult> {
+  pendingRefresh ??= requestNewSession(baseUrl).finally(() => {
+    pendingRefresh = null
+  })
+  return pendingRefresh
 }
 
 export function buildRetryConfig(config: RetryableConfig, newAccessToken: string): RetryableConfig {
@@ -60,14 +80,22 @@ export function installAuthInterceptors(client: AxiosInstance, baseUrl: string):
         return Promise.reject(error)
       }
 
-      const newAccessToken = await refreshSession(baseUrl)
-      if (!newAccessToken) {
-        await clearRefreshToken()
-        useAuthStore.getState().clearSession()
-        return Promise.reject(error)
+      // A request that left with an older token than the current one only needs a retry.
+      const currentToken = useAuthStore.getState().accessToken
+      const sentWith = AxiosHeaders.from(config.headers).get('Authorization')
+      if (currentToken && sentWith && sentWith !== `Bearer ${currentToken}`) {
+        return client(buildRetryConfig(config, currentToken))
       }
 
-      return client(buildRetryConfig(config, newAccessToken))
+      const result = await refreshSession(baseUrl)
+      if (result.kind === 'refreshed') {
+        return client(buildRetryConfig(config, result.accessToken))
+      }
+      if (result.kind === 'expired') {
+        await clearRefreshToken()
+        useAuthStore.getState().clearSession()
+      }
+      return Promise.reject(error)
     },
   )
 }
