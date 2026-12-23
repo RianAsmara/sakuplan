@@ -109,6 +109,28 @@ func (s *Store) GetSessionByTokenHash(ctx context.Context, h string) (domain.Ref
 	return scanSession(s.db(ctx).QueryRow(ctx, `SELECT id,user_id,family_id,token_hash,COALESCE(replaced_by_id::text,''),expires_at,revoked_at,user_agent,COALESCE(ip_address::text,''),created_at FROM refresh_sessions WHERE token_hash=$1`, h))
 }
 func (s *Store) RotateSession(ctx context.Context, id string, n domain.RefreshSession, at time.Time) (domain.RefreshSession, error) {
+	rotate := func(txctx context.Context) error {
+		if err := s.lockUserSessions(txctx, n.UserID); err != nil {
+			return err
+		}
+		return s.rotateSession(txctx, id, n, at)
+	}
+	if err := s.WithinTransaction(ctx, rotate); err != nil {
+		return domain.RefreshSession{}, err
+	}
+	return n, nil
+}
+
+// lockUserSessions serializes rotation and revocation of one user's sessions.
+// Without it, a revocation that runs while a token is rotating does not see the
+// uncommitted successor and leaves it valid. It must run as its own statement
+// before the change, so that the change reads a fresh snapshot.
+func (s *Store) lockUserSessions(ctx context.Context, userID string) error {
+	_, err := s.db(ctx).Exec(ctx, `SELECT 1 FROM users WHERE id=$1 FOR NO KEY UPDATE`, userID)
+	return mapError(err)
+}
+
+func (s *Store) rotateSession(ctx context.Context, id string, n domain.RefreshSession, at time.Time) error {
 	tag, err := s.db(ctx).Exec(ctx, `WITH eligible AS (
 		SELECT id FROM refresh_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE
 	), inserted AS (
@@ -119,24 +141,34 @@ func (s *Store) RotateSession(ctx context.Context, id string, n domain.RefreshSe
 	UPDATE refresh_sessions SET revoked_at=$2,replaced_by_id=(SELECT id FROM inserted)
 	WHERE id=(SELECT id FROM eligible)`, id, at, n.ID, n.UserID, n.FamilyID, n.TokenHash, n.ExpiresAt, n.UserAgent, n.IPAddress, n.CreatedAt)
 	if err != nil {
-		return domain.RefreshSession{}, mapError(err)
+		return mapError(err)
 	}
 	if tag.RowsAffected() == 0 {
-		return domain.RefreshSession{}, domain.ErrConflict
+		return domain.ErrConflict
 	}
-	return n, nil
+	return nil
 }
 func (s *Store) RevokeSession(ctx context.Context, id string, at time.Time) error {
 	_, err := s.db(ctx).Exec(ctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE id=$1`, id, at)
 	return mapError(err)
 }
 func (s *Store) RevokeSessionFamily(ctx context.Context, f string, at time.Time) error {
-	_, err := s.db(ctx).Exec(ctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE family_id=$1`, f, at)
-	return mapError(err)
+	return s.WithinTransaction(ctx, func(txctx context.Context) error {
+		if _, err := s.db(txctx).Exec(txctx, `SELECT 1 FROM users WHERE id IN (SELECT user_id FROM refresh_sessions WHERE family_id=$1) FOR NO KEY UPDATE`, f); err != nil {
+			return mapError(err)
+		}
+		_, err := s.db(txctx).Exec(txctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE family_id=$1`, f, at)
+		return mapError(err)
+	})
 }
 func (s *Store) RevokeAllSessions(ctx context.Context, u string, at time.Time) error {
-	_, err := s.db(ctx).Exec(ctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE user_id=$1`, u, at)
-	return mapError(err)
+	return s.WithinTransaction(ctx, func(txctx context.Context) error {
+		if err := s.lockUserSessions(txctx, u); err != nil {
+			return err
+		}
+		_, err := s.db(txctx).Exec(txctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$2) WHERE user_id=$1`, u, at)
+		return mapError(err)
+	})
 }
 
 // Accounts

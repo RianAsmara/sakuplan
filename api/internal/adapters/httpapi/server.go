@@ -33,6 +33,7 @@ type Services struct {
 	Planning        *application.PlanningService
 	Recommendations *application.RecommendationService
 	Reporting       *application.ReportingService
+	Deletion        *application.AccountDeletionService
 }
 
 type Server struct {
@@ -88,6 +89,7 @@ func (s *Server) routes() {
 	secured.Post("/auth/logout-all", s.logoutAll)
 	secured.Get("/me", s.me)
 	secured.Put("/me", s.updateMe)
+	secured.Post("/me/deletion", s.requestAccountDeletion)
 	secured.Get("/sessions", s.listSessions)
 	secured.Delete("/sessions/:id", s.revokeSession)
 

@@ -36,3 +36,19 @@ func TestLoadRejectsInvalidPositiveInteger(t *testing.T) {
 		t.Fatal("expected DB_MAX_CONNS validation error")
 	}
 }
+
+func TestLoadRejectsDeletionGraceShorterThanAccessToken(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://localhost/sakuplan")
+	t.Setenv("JWT_SECRET", "01234567890123456789012345678901")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DeletionGrace != 720*time.Hour {
+		t.Fatalf("unexpected default grace: %v", cfg.DeletionGrace)
+	}
+	t.Setenv("ACCOUNT_DELETION_GRACE", "1m")
+	if _, err = Load(); err == nil {
+		t.Fatal("expected ACCOUNT_DELETION_GRACE validation error")
+	}
+}

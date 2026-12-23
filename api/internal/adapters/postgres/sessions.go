@@ -30,9 +30,17 @@ func (s *Store) ListActiveSessions(ctx context.Context, u string, now time.Time)
 }
 
 func (s *Store) RevokeUserSessionFamily(ctx context.Context, u, f string, at time.Time) error {
-	tag, err := s.db(ctx).Exec(ctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$3) WHERE family_id=$1 AND user_id=$2`, f, u, at)
-	if err == nil && tag.RowsAffected() == 0 {
-		return domain.ErrNotFound
-	}
-	return mapError(err)
+	return s.WithinTransaction(ctx, func(txctx context.Context) error {
+		if err := s.lockUserSessions(txctx, u); err != nil {
+			return err
+		}
+		tag, err := s.db(txctx).Exec(txctx, `UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,$3) WHERE family_id=$1 AND user_id=$2`, f, u, at)
+		if err != nil {
+			return mapError(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
 }

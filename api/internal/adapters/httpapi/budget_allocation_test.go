@@ -19,9 +19,9 @@ func TestSetBudgetAllocationHTTPFlow(t *testing.T) {
 	fixtures.Budgets.ByID["b1"] = domain.BudgetPeriod{ID: "b1", UserID: owner, Status: domain.BudgetActive, ExpectedIncome: 1000}
 	const path = "/v1/budgets/b1/allocations/food"
 
-	resp, body := requestJSON(t, server.App(), http.MethodPut, path, token, map[string]any{"amount": 600})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	status, body := requestStatus(t, server.App(), http.MethodPut, path, token, map[string]any{"amount": 600})
+	if status != http.StatusOK {
+		t.Fatalf("status=%d body=%s", status, body)
 	}
 	var got budgetResponse
 	if err := json.Unmarshal(body, &got); err != nil {
@@ -40,8 +40,8 @@ func TestSetBudgetAllocationHTTPFlow(t *testing.T) {
 		"unknown budget":  {"/v1/budgets/nope/allocations/food", token, map[string]any{"amount": 1}, http.StatusNotFound},
 		"unauthenticated": {path, "", map[string]any{"amount": 1}, http.StatusUnauthorized},
 	} {
-		if resp, body := requestJSON(t, server.App(), http.MethodPut, tt.path, tt.token, tt.body); resp.StatusCode != tt.want {
-			t.Errorf("%s: status=%d want=%d body=%s", name, resp.StatusCode, tt.want, body)
+		if status, body := requestStatus(t, server.App(), http.MethodPut, tt.path, tt.token, tt.body); status != tt.want {
+			t.Errorf("%s: status=%d want=%d body=%s", name, status, tt.want, body)
 		}
 	}
 }

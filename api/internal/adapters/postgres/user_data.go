@@ -1,0 +1,63 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/sakuplan/api/internal/domain"
+)
+
+// userDataTables lists every table holding rows owned through user_id, children
+// before the tables they reference. Add new user-owned tables here.
+//
+// Tables without user_id (transaction_entries, budget_allocations) cascade from
+// their parent. The self-references in financial_transactions and
+// refresh_sessions are safe because Postgres checks them when the statement
+// ends, and one statement removes all of a user's rows.
+var userDataTables = []string{
+	"saving_goal_contributions",
+	"bill_occurrences",
+	"financial_transactions",
+	"budget_periods",
+	"recurring_bills",
+	"saving_goals",
+	"financial_accounts",
+	"categories",
+	"refresh_sessions",
+}
+
+type UserDataRepo struct{ s *Store }
+
+func NewUserDataRepo(s *Store) *UserDataRepo { return &UserDataRepo{s: s} }
+
+func (r *UserDataRepo) DeleteAll(ctx context.Context, userID string) error {
+	return r.s.WithinTransaction(ctx, func(txctx context.Context) error {
+		for _, table := range userDataTables {
+			if _, err := r.s.db(txctx).Exec(txctx, "DELETE FROM "+table+" WHERE user_id=$1", userID); err != nil {
+				return fmt.Errorf("delete %s: %w", table, err)
+			}
+		}
+		return nil
+	})
+}
+
+// RequestUserDeletion moves an active user to deletion_pending.
+func (s *Store) RequestUserDeletion(ctx context.Context, id string, at time.Time) error {
+	return s.updateOneUser(ctx, `UPDATE users SET status='deletion_pending',updated_at=$2 WHERE id=$1 AND status='active'`, id, at)
+}
+
+// AnonymizeUser strips personal data from a user awaiting deletion.
+func (s *Store) AnonymizeUser(ctx context.Context, id string, at time.Time) error {
+	return s.updateOneUser(ctx, `UPDATE users SET status='deleted',email='deleted-'||id||'@deleted.invalid',display_name='',password_hash='',
+		currency=DEFAULT,timezone=DEFAULT,payday=DEFAULT,minimum_buffer=DEFAULT,ai_consent=DEFAULT,updated_at=$2
+		WHERE id=$1 AND status='deletion_pending'`, id, at)
+}
+
+func (s *Store) updateOneUser(ctx context.Context, query, id string, at time.Time) error {
+	tag, err := s.db(ctx).Exec(ctx, query, id, at)
+	if err == nil && tag.RowsAffected() == 0 {
+		return domain.ErrConflict
+	}
+	return mapError(err)
+}

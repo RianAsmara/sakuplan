@@ -23,6 +23,13 @@ func (r *UserRepo) UpdateProfile(c context.Context, v domain.User) (domain.User,
 	return r.s.UpdateUserProfile(c, v)
 }
 
+func (r *UserRepo) RequestDeletion(c context.Context, id string, t time.Time) error {
+	return r.s.RequestUserDeletion(c, id, t)
+}
+func (r *UserRepo) Anonymize(c context.Context, id string, t time.Time) error {
+	return r.s.AnonymizeUser(c, id, t)
+}
+
 type SessionRepo struct{ s *Store }
 
 func NewSessionRepo(s *Store) *SessionRepo { return &SessionRepo{s: s} }

@@ -20,6 +20,7 @@ type Config struct {
 	AccessTTL       time.Duration
 	RefreshTTL      time.Duration
 	ShutdownTimeout time.Duration
+	DeletionGrace   time.Duration
 }
 
 func Load() (Config, error) {
@@ -43,6 +44,14 @@ func Load() (Config, error) {
 	}
 	if cfg.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
 		return Config{}, err
+	}
+	if cfg.DeletionGrace, err = duration("ACCOUNT_DELETION_GRACE", 30*24*time.Hour); err != nil {
+		return Config{}, err
+	}
+	// An access token issued before the request could otherwise still write data
+	// after the purge, and nothing would remove it.
+	if cfg.DeletionGrace < cfg.AccessTTL {
+		return Config{}, errors.New("ACCOUNT_DELETION_GRACE must not be shorter than ACCESS_TOKEN_TTL")
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")

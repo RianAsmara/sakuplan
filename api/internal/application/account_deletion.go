@@ -1,0 +1,111 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/sakuplan/api/internal/domain"
+	"github.com/sakuplan/api/internal/ports"
+)
+
+// deletionConfirmation is the word the user has to type to delete the account.
+const deletionConfirmation = "HAPUS"
+
+const accountDeletionMaxAttempts = 10
+
+type AccountDeletionService struct {
+	users    domain.UserRepository
+	sessions domain.SessionRepository
+	data     domain.UserDataRepository
+	jobs     domain.JobRepository
+	audits   domain.AuditRepository
+	uow      ports.UnitOfWork
+	clock    ports.Clock
+	ids      ports.IDGenerator
+	grace    time.Duration
+}
+
+func NewAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, grace time.Duration) *AccountDeletionService {
+	return &AccountDeletionService{users: users, sessions: sessions, data: data, jobs: jobs, audits: audits, uow: uow, clock: clock, ids: ids, grace: grace}
+}
+
+type accountDeletionPayload struct {
+	UserID string `json:"user_id"`
+}
+
+// Request signs the user out everywhere and schedules the purge. It returns
+// when the purge is due.
+func (s *AccountDeletionService) Request(ctx context.Context, userID, confirmation string) (time.Time, error) {
+	if confirmation != deletionConfirmation {
+		return time.Time{}, domain.ErrInvalidInput
+	}
+	payload, err := json.Marshal(accountDeletionPayload{UserID: userID})
+	if err != nil {
+		return time.Time{}, err
+	}
+	now := s.clock.Now()
+	scheduledFor := now.Add(s.grace)
+	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		if txErr := s.users.RequestDeletion(txctx, userID, now); txErr != nil {
+			if errors.Is(txErr, domain.ErrConflict) {
+				return domain.ErrInactiveUser
+			}
+			return txErr
+		}
+		if txErr := s.sessions.RevokeAllForUser(txctx, userID, now); txErr != nil {
+			return txErr
+		}
+		created, txErr := s.jobs.Enqueue(txctx, domain.Job{ID: s.ids.New(), Kind: domain.JobAccountDeletion, DedupeKey: domain.JobAccountDeletion + ":" + userID, Payload: payload, MaxAttempts: accountDeletionMaxAttempts, RunAt: scheduledFor, CreatedAt: now})
+		if txErr != nil {
+			return txErr
+		}
+		if !created {
+			// Only possible if an earlier request was undone by hand. Accepting
+			// this one would promise a deletion that never runs.
+			return domain.ErrConflict
+		}
+		return s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: "user.deletion_requested", TargetType: "user", TargetID: userID, OccurredAt: now})
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	return scheduledFor, nil
+}
+
+// HandleJob purges the account named in an account_deletion job.
+func (s *AccountDeletionService) HandleJob(ctx context.Context, job domain.Job) error {
+	var payload accountDeletionPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil || payload.UserID == "" {
+		return domain.ErrInvalidInput
+	}
+	return s.Purge(ctx, payload.UserID)
+}
+
+// Purge erases the user's data and anonymizes the account in one transaction.
+// It does nothing for an account already deleted, so a job whose outcome was
+// lost can run again, and refuses any other account not awaiting deletion.
+func (s *AccountDeletionService) Purge(ctx context.Context, userID string) error {
+	now := s.clock.Now()
+	return s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		// Anonymizing first locks the user row and checks the status atomically.
+		err := s.users.Anonymize(txctx, userID, now)
+		if errors.Is(err, domain.ErrConflict) {
+			user, getErr := s.users.GetByID(txctx, userID)
+			if getErr != nil {
+				return getErr
+			}
+			if user.Status == domain.UserStatusDeleted {
+				return nil
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if err = s.data.DeleteAll(txctx, userID); err != nil {
+			return err
+		}
+		return s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "system", ActorID: "worker", Action: "user.deleted", TargetType: "user", TargetID: userID, OccurredAt: now})
+	})
+}

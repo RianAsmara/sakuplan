@@ -47,6 +47,13 @@ tasks:
     cmds:
       - go run ./cmd/api
 
+  worker:
+    desc: Run the background job worker
+    dir: '{{.API_DIR}}'
+    dotenv: ['../.env']
+    cmds:
+      - go run ./cmd/worker
+
   seed:
     desc: Seed the database with a demo user and sample data for manual testing
     dir: '{{.API_DIR}}'
@@ -104,11 +111,12 @@ tasks:
       - golangci-lint run ./...
 
   build:
-    desc: Build the API binary
+    desc: Build the API and worker binaries
     dir: '{{.API_DIR}}'
     cmds:
       - mkdir -p ../bin
       - CGO_ENABLED=0 go build -trimpath -o ../bin/sakuplan-api ./cmd/api
+      - CGO_ENABLED=0 go build -trimpath -o ../bin/sakuplan-worker ./cmd/worker
 
   verify:
     desc: Run formatting, vet, unit tests, race tests, and build

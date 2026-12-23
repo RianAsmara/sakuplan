@@ -82,6 +82,7 @@ func newTestServer() (*Server, *testFixtures) {
 		Planning:        planningService,
 		Recommendations: recommendationService,
 		Reporting:       reportingService,
+		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.UOW{}, clock, ids, 720*time.Hour),
 	}, access, ids, clock, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return server, &testFixtures{Users: users, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals}
 }

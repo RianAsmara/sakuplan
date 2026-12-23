@@ -10,6 +10,10 @@ type UserRepository interface {
 	GetByID(context.Context, string) (User, error)
 	GetByEmail(context.Context, string) (User, error)
 	UpdateProfile(context.Context, User) (User, error)
+	// RequestDeletion returns ErrConflict unless the user is active.
+	RequestDeletion(ctx context.Context, userID string, at time.Time) error
+	// Anonymize returns ErrConflict unless the user is awaiting deletion.
+	Anonymize(ctx context.Context, userID string, at time.Time) error
 }
 
 type SessionRepository interface {

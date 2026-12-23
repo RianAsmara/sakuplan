@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sakuplan/api/internal/adapters/postgres"
 	"github.com/sakuplan/api/internal/adapters/system"
 	"github.com/sakuplan/api/internal/application"
@@ -25,6 +26,12 @@ type fixedClock struct{ now time.Time }
 func (c fixedClock) Now() time.Time { return c.now }
 
 func startPostgres(t *testing.T) (*postgres.Store, func()) {
+	t.Helper()
+	pool, cleanup := startPostgresPool(t)
+	return postgres.NewStore(pool), cleanup
+}
+
+func startPostgresPool(t *testing.T) (*pgxpool.Pool, func()) {
 	t.Helper()
 	ctx := context.Background()
 	migrationsDir := filepath.Join("..", "..", "db", "migrations")
@@ -82,7 +89,7 @@ func startPostgres(t *testing.T) (*postgres.Store, func()) {
 			t.Logf("terminate postgres container: %v", err)
 		}
 	}
-	return postgres.NewStore(pool), cleanup
+	return pool, cleanup
 }
 
 func createUser(t *testing.T, repo domain.UserRepository, ids system.IDGenerator, now time.Time) domain.User {
