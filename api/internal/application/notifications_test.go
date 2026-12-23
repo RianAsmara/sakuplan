@@ -1,0 +1,334 @@
+package application_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/sakuplan/api/internal/application"
+	"github.com/sakuplan/api/internal/domain"
+	"github.com/sakuplan/api/internal/testkit"
+)
+
+var jakarta = time.FixedZone("WIB", 7*3600)
+
+type notificationFixture struct {
+	svc        *application.NotificationService
+	repo       *testkit.Notifications
+	users      *testkit.Users
+	accounts   *testkit.Accounts
+	txs        *testkit.Transactions
+	budgets    *testkit.Budgets
+	bills      *testkit.Bills
+	goals      *testkit.Goals
+	categories *testkit.Categories
+}
+
+func newNotificationFixture(t *testing.T) *notificationFixture {
+	t.Helper()
+	f := &notificationFixture{repo: testkit.NewNotifications(), users: testkit.NewUsers(), accounts: testkit.NewAccounts(), budgets: testkit.NewBudgets(), bills: &testkit.Bills{}, goals: testkit.NewGoals(), categories: testkit.NewCategories()}
+	f.txs = testkit.NewTransactions(f.accounts)
+	f.repo.Users, f.repo.Transactions, f.repo.Accounts, f.repo.Bills = f.users, f.txs, f.accounts, f.bills
+	clock := testkit.Clock{Time: time.Date(2026, 7, 22, 3, 0, 0, 0, time.UTC)}
+	planning := application.NewPlanningService(f.accounts, f.budgets, f.bills, f.goals, clock)
+	f.svc = application.NewNotificationService(f.repo, f.users, f.budgets, f.bills, f.goals, f.categories, f.txs, planning, clock, &testkit.IDs{})
+	f.addUser("u1")
+	expenseCategory(f.categories, "food", "Makanan")
+	return f
+}
+
+func (f *notificationFixture) addUser(id string) {
+	f.users.ByID[id] = domain.User{ID: id, Status: domain.UserStatusActive, Timezone: "Asia/Jakarta", Payday: 25, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+}
+
+// spend records an expense that debits the account like the real ledger does.
+func (f *notificationFixture) spend(id, accountID string, amount domain.Money, at time.Time) {
+	_, _ = f.txs.Create(context.Background(), domain.Transaction{ID: id, UserID: "u1", Type: domain.TransactionExpense, CategoryID: "food", Amount: amount, OccurredAt: at, IdempotencyKey: id,
+		Entries: []domain.TransactionEntry{{AccountID: accountID, Direction: domain.EntryDebit, Amount: amount}}})
+}
+
+func (f *notificationFixture) scan(t *testing.T, at time.Time) {
+	t.Helper()
+	if err := f.svc.ScanUser(context.Background(), "u1", at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *notificationFixture) messages(kind domain.NotificationType) []string {
+	out := []string{}
+	for _, n := range f.repo.Items {
+		if n.Type == kind {
+			out = append(out, n.Message)
+		}
+	}
+	return out
+}
+
+func wantMessages(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Fatalf("messages = %q, want %q", got, want)
+	}
+}
+
+func TestScanBillReminder(t *testing.T) {
+	const message = "Tagihan Listrik sebesar Rp1.250.000 jatuh tempo pada 25 Juli 2026."
+	paidJuly := time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
+	paidJune := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		at   time.Time
+		paid *time.Time
+		want []string
+	}{
+		{"first day of the reminder window", time.Date(2026, 7, 22, 9, 0, 0, 0, jakarta), nil, []string{message}},
+		{"day before the window", time.Date(2026, 7, 21, 9, 0, 0, 0, jakarta), nil, nil},
+		{"window opens at local midnight, still the day before in UTC", time.Date(2026, 7, 21, 17, 30, 0, 0, time.UTC), nil, []string{message}},
+		{"on the due date", time.Date(2026, 7, 25, 23, 0, 0, 0, jakarta), nil, []string{message}},
+		{"after the due date", time.Date(2026, 7, 26, 9, 0, 0, 0, jakarta), nil, nil},
+		{"period already paid", time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta), &paidJuly, nil},
+		{"only the previous period paid", time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta), &paidJune, []string{message}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newNotificationFixture(t)
+			f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Listrik", Amount: 1_250_000, DueDay: 25, Frequency: domain.BillMonthly, ReminderDays: 3, Active: true}}
+			if tc.paid != nil {
+				f.bills.Occurrences = []domain.BillOccurrence{{BillID: "b1", UserID: "u1", DueDate: *tc.paid}}
+			}
+			f.scan(t, tc.at)
+			f.scan(t, tc.at.Add(time.Hour))
+			wantMessages(t, f.messages(domain.NotificationBillReminder), tc.want...)
+		})
+	}
+}
+
+func TestScanBillReminderClampsShortMonth(t *testing.T) {
+	f := newNotificationFixture(t)
+	f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Kos", Amount: 500, DueDay: 31, Frequency: domain.BillMonthly, ReminderDays: 1, Active: true}}
+	f.scan(t, time.Date(2027, 2, 27, 9, 0, 0, 0, jakarta))
+	wantMessages(t, f.messages(domain.NotificationBillReminder), "Tagihan Kos sebesar Rp500 jatuh tempo pada 28 Februari 2027.")
+}
+
+func TestScanBudgetThresholds(t *testing.T) {
+	at := time.Date(2026, 7, 31, 23, 0, 0, 0, jakarta)
+	cases := []struct {
+		name             string
+		allocated, spent domain.Money
+		want80, wantOver []string
+	}{
+		{"just below 80%", 1000, 799, nil, nil},
+		{"exactly 80%", 1000, 800, []string{"Pengeluaran Makanan sudah mencapai Rp800 dari alokasi Rp1.000."}, nil},
+		{"exactly 100%", 1000, 1000, []string{"Pengeluaran Makanan sudah mencapai Rp1.000 dari alokasi Rp1.000."}, nil},
+		{"over", 1000, 1001, nil, []string{"Pengeluaran Makanan sebesar Rp1.001 sudah melebihi alokasi Rp1.000."}},
+		{"80% does not round down", 1001, 800, nil, nil},
+		{"unused zero allocation", 0, 0, nil, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newNotificationFixture(t)
+			f.budgets.ByID["bp"] = domain.BudgetPeriod{ID: "bp", UserID: "u1", Status: domain.BudgetActive, StartDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC), Allocations: []domain.BudgetAllocation{{CategoryID: "food", Amount: tc.allocated}}}
+			// Local 1 July and 31 July, and one expense outside the local period.
+			if tc.spent > 0 {
+				f.spend("first", "", 1, time.Date(2026, 7, 1, 0, 30, 0, 0, jakarta))
+				f.spend("last", "", tc.spent-1, time.Date(2026, 7, 31, 22, 0, 0, 0, jakarta))
+			}
+			f.spend("outside", "", 5000, time.Date(2026, 8, 1, 0, 30, 0, 0, jakarta))
+			f.scan(t, at)
+			f.scan(t, at.Add(30*time.Minute))
+			wantMessages(t, f.messages(domain.NotificationBudget80), tc.want80...)
+			wantMessages(t, f.messages(domain.NotificationBudgetExceeded), tc.wantOver...)
+		})
+	}
+}
+
+func TestScanDailySpending(t *testing.T) {
+	// 22 July to payday 25 July is 4 days. Balance 400.000 gives 100.000 a day.
+	now := time.Date(2026, 7, 22, 20, 0, 0, 0, jakarta)
+	cases := []struct {
+		name  string
+		setup func(*notificationFixture)
+		want  []string
+	}{
+		{"equal to the safe amount", func(f *notificationFixture) { f.spend("a", "cash", 100_000, now) }, nil},
+		{"over the safe amount before spending", func(f *notificationFixture) {
+			f.spend("a", "cash", 60_000, now)
+			f.spend("b", "cash", 40_001, now)
+		}, []string{"Pengeluaran hari ini Rp100.001 melebihi batas aman harian Rp100.000."}},
+		{"no spending with a negative safe amount", func(f *notificationFixture) { f.goals.Remaining = 900_000 }, nil},
+		{"any spending with a negative safe amount", func(f *notificationFixture) {
+			f.goals.Remaining = 900_000
+			f.spend("a", "cash", 1, now)
+		}, []string{"Pengeluaran hari ini Rp1 melebihi batas aman harian Rp0."}},
+		{"yesterday does not count as today", func(f *notificationFixture) {
+			f.spend("a", "cash", 200_000, time.Date(2026, 7, 21, 23, 30, 0, 0, jakarta))
+		}, nil},
+		// 300.000 left the savings account, so the liquid amount stays 100.000 a day.
+		{"spending from an account outside the balance is not added back", func(f *notificationFixture) {
+			f.spend("a", "savings", 300_000, now)
+		}, []string{"Pengeluaran hari ini Rp300.000 melebihi batas aman harian Rp100.000."}},
+		// 200.000 reserved for the bill leaves 200.000 / 4 = 50.000 a day, before
+		// and after it is paid, even though UpcomingTotal still counts it.
+		{"paid bill is neither spending nor deducted twice", func(f *notificationFixture) {
+			f.addPaidBill(now)
+			f.spend("a", "cash", 50_000, now)
+		}, nil},
+		{"spending on top of a paid bill", func(f *notificationFixture) {
+			f.addPaidBill(now)
+			f.spend("a", "cash", 50_001, now)
+		}, []string{"Pengeluaran hari ini Rp50.001 melebihi batas aman harian Rp50.000."}},
+		{"unpaid bill stays reserved", func(f *notificationFixture) {
+			f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 24, Frequency: domain.BillMonthly, Active: true}}
+			f.spend("a", "cash", 50_001, now)
+		}, []string{"Pengeluaran hari ini Rp50.001 melebihi batas aman harian Rp50.000."}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newNotificationFixture(t)
+			_, _ = f.accounts.Create(context.Background(), domain.FinancialAccount{ID: "cash", UserID: "u1", InitialBalance: 400_000, Spendable: true})
+			_, _ = f.accounts.Create(context.Background(), domain.FinancialAccount{ID: "savings", UserID: "u1", InitialBalance: 900_000})
+			tc.setup(f)
+			f.scan(t, now)
+			f.scan(t, now.Add(time.Hour))
+			wantMessages(t, f.messages(domain.NotificationDailySpending), tc.want...)
+		})
+	}
+}
+
+func (f *notificationFixture) addPaidBill(at time.Time) {
+	f.bills.Items = []domain.RecurringBill{{ID: "b", UserID: "u1", Amount: 200_000, DueDay: 24, Frequency: domain.BillMonthly, Active: true}}
+	f.bills.Upcoming = 200_000
+	f.spend("bill-payment", "cash", 200_000, at)
+	f.bills.Occurrences = []domain.BillOccurrence{{BillID: "b", UserID: "u1", DueDate: time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC), TransactionID: "bill-payment"}}
+}
+
+func TestScanGoalBehind(t *testing.T) {
+	// 100 days for 1.000.000: 10.000 a day.
+	created := time.Date(2026, 7, 1, 0, 30, 0, 0, jakarta)
+	cases := []struct {
+		name        string
+		at          time.Time
+		target      time.Time
+		contributed domain.Money
+		want        []string
+	}{
+		{"on plan", created.AddDate(0, 0, 10), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 100_000, nil},
+		{"behind", created.AddDate(0, 0, 10), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 99_999, []string{"Tabungan Laptop baru terkumpul Rp99.999 dari rencana Rp100.000 sampai hari ini."}},
+		{"creation day", created, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 0, nil},
+		{"past the target date", time.Date(2027, 1, 1, 9, 0, 0, 0, jakarta), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 999_999, []string{"Tabungan Laptop baru terkumpul Rp999.999 dari rencana Rp1.000.000 sampai hari ini."}},
+		{"no target date", created.AddDate(0, 0, 10), time.Time{}, 0, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newNotificationFixture(t)
+			f.goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u1", Name: "Laptop", TargetAmount: 1_000_000, TargetDate: tc.target, Status: domain.GoalActive, CreatedAt: created}
+			f.goals.Contributions = []domain.GoalContribution{{GoalID: "g", UserID: "u1", Amount: tc.contributed}}
+			f.scan(t, tc.at)
+			f.scan(t, tc.at.Add(time.Hour))
+			wantMessages(t, f.messages(domain.NotificationGoalBehind), tc.want...)
+		})
+	}
+
+	t.Run("repeats next month", func(t *testing.T) {
+		f := newNotificationFixture(t)
+		f.goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u1", Name: "Laptop", TargetAmount: 1_000_000, TargetDate: time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), Status: domain.GoalActive, CreatedAt: created}
+		f.scan(t, time.Date(2026, 7, 31, 9, 0, 0, 0, jakarta))
+		f.scan(t, time.Date(2026, 8, 1, 9, 0, 0, 0, jakarta))
+		if got := f.messages(domain.NotificationGoalBehind); len(got) != 2 {
+			t.Fatalf("expected one notification per month, got %q", got)
+		}
+	})
+}
+
+func TestScanWeeklySummary(t *testing.T) {
+	f := newNotificationFixture(t)
+	f.spend("before", "", 1, time.Date(2026, 7, 12, 23, 59, 0, 0, jakarta))
+	f.spend("monday", "", 1000, time.Date(2026, 7, 13, 0, 0, 0, 0, jakarta))
+	f.spend("sunday", "", 500, time.Date(2026, 7, 19, 23, 59, 0, 0, jakarta))
+	f.spend("after", "", 1, time.Date(2026, 7, 20, 0, 0, 0, 0, jakarta))
+	f.scan(t, time.Date(2026, 7, 19, 23, 0, 0, 0, jakarta))
+	wantMessages(t, f.messages(domain.NotificationWeeklySummary))
+	// Monday in Jakarta while still Sunday in UTC.
+	f.scan(t, time.Date(2026, 7, 19, 17, 30, 0, 0, time.UTC))
+	f.scan(t, time.Date(2026, 7, 20, 23, 0, 0, 0, jakarta))
+	f.scan(t, time.Date(2026, 7, 21, 1, 0, 0, 0, jakarta))
+	wantMessages(t, f.messages(domain.NotificationWeeklySummary), "Minggu lalu pemasukan kamu Rp0 dan pengeluaran kamu Rp1.500.")
+}
+
+func TestScanSkipsDisabledTypesAndInactiveUsers(t *testing.T) {
+	f := newNotificationFixture(t)
+	f.bills.Items = []domain.RecurringBill{{ID: "b1", UserID: "u1", Name: "Listrik", Amount: 1, DueDay: 25, Frequency: domain.BillMonthly, ReminderDays: 3, Active: true}}
+	at := time.Date(2026, 7, 23, 9, 0, 0, 0, jakarta)
+	prefs := domain.DefaultNotificationPreferences()
+	prefs.BillReminder = false
+	if _, err := f.svc.UpdatePreferences(context.Background(), "u1", prefs); err != nil {
+		t.Fatal(err)
+	}
+	f.scan(t, at)
+	wantMessages(t, f.messages(domain.NotificationBillReminder))
+
+	delete(f.repo.Prefs, "u1")
+	user := f.users.ByID["u1"]
+	user.Status = domain.UserStatusDeletionPending
+	f.users.ByID["u1"] = user
+	f.scan(t, at)
+	if len(f.repo.Items) != 0 {
+		t.Fatalf("inactive user was notified: %+v", f.repo.Items)
+	}
+}
+
+func TestScanAllContinuesPastFailureAcrossPages(t *testing.T) {
+	f := newNotificationFixture(t)
+	ids := &testkit.IDs{}
+	for range 450 {
+		f.addUser(ids.New())
+	}
+	broken := f.users.ByID["id-002"]
+	broken.Timezone = "Mars/Olympus"
+	f.users.ByID["id-002"] = broken
+
+	err := f.svc.ScanAll(context.Background(), time.Date(2026, 7, 20, 9, 0, 0, 0, jakarta))
+	if !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected the failing user's error, got %v", err)
+	}
+	if got := len(f.messages(domain.NotificationWeeklySummary)); got != 450 {
+		t.Fatalf("expected 450 of 451 users scanned, got %d", got)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := f.svc.ScanAll(ctx, time.Date(2026, 7, 20, 9, 0, 0, 0, jakarta)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+}
+
+func TestInboxPaginationReadStateAndOwnership(t *testing.T) {
+	f := newNotificationFixture(t)
+	ctx := context.Background()
+	base := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	for i, id := range []string{"n1", "n2", "n3"} {
+		_ = f.repo.Add(ctx, domain.Notification{ID: id, UserID: "u1", DedupeKey: id, CreatedAt: base.Add(time.Duration(i) * time.Hour)})
+	}
+	first, err := f.svc.List(ctx, "u1", domain.Page{Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Items) != 2 || first.Items[0].ID != "n3" || first.NextCursor != "n2" || first.UnreadCount != 3 {
+		t.Fatalf("unexpected first page: %+v", first)
+	}
+	second, err := f.svc.List(ctx, "u1", domain.Page{Limit: 2, Cursor: first.NextCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Items) != 1 || second.Items[0].ID != "n1" || second.NextCursor != "" {
+		t.Fatalf("unexpected second page: %+v", second)
+	}
+	if _, err := f.svc.MarkRead(ctx, "u1", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.MarkRead(ctx, "u2", "n2"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected another user's notification to be hidden, got %v", err)
+	}
+}
