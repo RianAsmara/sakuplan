@@ -58,6 +58,6 @@ func TestSessionsHTTPFlow(t *testing.T) {
 func requestStatus(t *testing.T, app *fiber.App, method, path, token string, body any) (int, []byte) {
 	t.Helper()
 	resp, payload := requestJSON(t, app, method, path, token, body)
-	defer resp.Body.Close()
+	_ = resp.Body.Close()
 	return resp.StatusCode, payload
 }
