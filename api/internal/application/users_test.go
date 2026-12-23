@@ -45,3 +45,33 @@ func TestUpdateProfileRejectsInvalidTimezone(t *testing.T) {
 		t.Fatalf("expected invalid input, got %v", err)
 	}
 }
+
+func TestAIConsentVersionIsRecordedOnlyWhenConsentTurnsOn(t *testing.T) {
+	users := testkit.NewUsers()
+	_, _ = users.Create(context.Background(), domain.User{ID: "u1", Status: domain.UserStatusActive})
+	audits := &testkit.Audits{}
+	clock := &testkit.Clock{Time: time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC)}
+	svc := application.NewUserService(users, audits, clock, &testkit.IDs{})
+	update := func(consent bool) domain.User {
+		t.Helper()
+		user, err := svc.Update(context.Background(), "u1", application.UpdateProfileInput{DisplayName: "Rian", Currency: "IDR", Timezone: "Asia/Jakarta", Payday: 25, AIConsent: consent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+	granted := clock.Time
+	if user := update(true); user.AIConsentVersion != domain.AIConsentVersion || user.AIConsentAt == nil || !user.AIConsentAt.Equal(granted) {
+		t.Fatalf("consent not recorded: %+v", user)
+	}
+	clock.Time = clock.Time.Add(time.Hour)
+	if user := update(true); !user.AIConsentAt.Equal(granted) {
+		t.Fatalf("an unrelated edit changed the consent time to %v", user.AIConsentAt)
+	}
+	if user := update(false); user.AIConsentVersion != "" || user.AIConsentAt != nil {
+		t.Fatalf("withdrawn consent still recorded: %+v", user)
+	}
+	if got := []string{audits.Events[0].Metadata["ai_consent"], audits.Events[1].Metadata["ai_consent"], audits.Events[2].Metadata["ai_consent"]}; got[0] != "granted" || got[1] != "" || got[2] != "withdrawn" {
+		t.Fatalf("unexpected audit trail: %v", got)
+	}
+}
