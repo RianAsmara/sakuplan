@@ -4,6 +4,7 @@ import { useAuthStore } from '../auth/store'
 import { getRefreshToken } from '../auth/secureTokens'
 
 jest.mock('../auth/secureTokens')
+jest.mock('./appHeaders', () => ({ APP_HEADERS: { 'User-Agent': 'SakuPlan/test' } }))
 
 describe('shouldAttemptRefresh', () => {
   it('returns true for a 401 status that has not already been retried', () => {
@@ -96,9 +97,12 @@ describe('installAuthInterceptors', () => {
     expect(response.data).toEqual({ ok: true })
     expect(calls).toBe(2)
     expect(refreshSpy).toHaveBeenCalledTimes(1)
-    expect(refreshSpy).toHaveBeenCalledWith(`${baseUrl}/v1/auth/refresh`, {
-      refresh_token: 'refresh-token-1',
-    })
+    // The API records this call's User-Agent as the session's device name.
+    expect(refreshSpy).toHaveBeenCalledWith(
+      `${baseUrl}/v1/auth/refresh`,
+      { refresh_token: 'refresh-token-1' },
+      { headers: { 'User-Agent': 'SakuPlan/test' } },
+    )
   })
 
   it('does not attempt a second refresh when the retried request also gets a 401', async () => {

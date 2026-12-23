@@ -6,6 +6,7 @@ import axios, {
 } from 'axios'
 import { useAuthStore } from '../auth/store'
 import { clearRefreshToken, getRefreshToken, saveRefreshToken } from '../auth/secureTokens'
+import { APP_HEADERS } from './appHeaders'
 import type { components } from './generated/types'
 
 type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean }
@@ -22,6 +23,7 @@ async function refreshSession(baseUrl: string): Promise<string | null> {
     const { data } = await axios.post<components['schemas']['TokenPair']>(
       `${baseUrl}/v1/auth/refresh`,
       { refresh_token: refreshToken },
+      { headers: APP_HEADERS },
     )
     await saveRefreshToken(data.refresh_token)
     useAuthStore.getState().setSession(data.access_token, data.user)
