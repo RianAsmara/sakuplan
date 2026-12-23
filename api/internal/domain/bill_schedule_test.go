@@ -75,3 +75,30 @@ func TestIsOccurrence(t *testing.T) {
 		}
 	}
 }
+
+// A due date comes from the client. Checking one must not walk the schedule all
+// the way there, and has to agree with walking it.
+func TestOccurrencesFarFromTheCreationDay(t *testing.T) {
+	created := time.Date(2026, 1, 31, 9, 0, 0, 0, time.UTC)
+	for _, frequency := range []BillFrequency{BillWeekly, BillMonthly, BillYearly} {
+		for _, dueDay := range []int{1, 30, 31} {
+			bill := RecurringBill{Frequency: frequency, DueDay: dueDay, CreatedAt: created}
+			all := bill.Occurrences(time.Time{}, created.AddDate(9, 0, 0), time.UTC)
+			for day := CalendarDate(created).AddDate(0, 0, -40); day.Before(created.AddDate(9, 0, 0)); day = day.AddDate(0, 0, 1) {
+				if got, want := bill.IsOccurrence(day, time.UTC), slices.ContainsFunc(all, day.Equal); got != want {
+					t.Fatalf("%s due %d on %s: got %v, want %v", frequency, dueDay, day.Format(time.DateOnly), got, want)
+				}
+			}
+			far := time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+			steps := 0
+			for due := range bill.schedule(far, time.UTC) {
+				if steps++; !due.Before(far) {
+					break
+				}
+			}
+			if steps > 3 {
+				t.Errorf("%s due %d: %d steps to reach the year 9999", frequency, dueDay, steps)
+			}
+		}
+	}
+}

@@ -156,6 +156,11 @@ func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in Ca
 		return domain.CashFlowReport{}, err
 	}
 
+	buckets, ok := trendBuckets(firstDate, lastDate, groupBy)
+	if !ok {
+		return domain.CashFlowReport{}, domain.ErrInvalidInput
+	}
+
 	spent, err := s.transactions.SpentByCategory(ctx, user.ID, start, queryEnd)
 	if err != nil {
 		return domain.CashFlowReport{}, err
@@ -209,7 +214,7 @@ func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in Ca
 		NetCashFlow:       income - expenses,
 		CategoryBreakdown: categoryBreakdown,
 		BudgetVsActual:    budgetVsActual,
-		Trend:             buildTrend(raw, firstDate, lastDate, groupBy, now.Location()),
+		Trend:             buildTrend(raw, buckets, now.Location()),
 	}, nil
 }
 
@@ -315,16 +320,33 @@ func nextTrendBucket(t time.Time, groupBy string) time.Time {
 	}
 }
 
+// maxTrendPoints allows a leap year by day, or 30 years by month. The dates come
+// from the client.
+const maxTrendPoints = 366
+
+// trendBuckets lists the start of every bucket from first to last. It reports
+// false when there are too many.
+func trendBuckets(first, last time.Time, groupBy string) ([]time.Time, bool) {
+	last = domain.CalendarDate(last)
+	var out []time.Time
+	for bucket := trendBucketStart(domain.CalendarDate(first), groupBy); !bucket.After(last); bucket = nextTrendBucket(bucket, groupBy) {
+		if len(out) == maxTrendPoints {
+			return nil, false
+		}
+		out = append(out, bucket)
+	}
+	return out, true
+}
+
 // buildTrend fills the gaps. Buckets are matched by calendar date, because the
 // instant a date starts is ambiguous where clocks change at midnight.
-func buildTrend(raw []domain.TrendPoint, first, last time.Time, groupBy string, location *time.Location) []domain.CashFlowTrendPoint {
+func buildTrend(raw []domain.TrendPoint, buckets []time.Time, location *time.Location) []domain.CashFlowTrendPoint {
 	byBucket := make(map[time.Time]domain.TrendPoint, len(raw))
 	for _, p := range raw {
 		byBucket[domain.CalendarDate(p.BucketStart.In(location))] = p
 	}
-	out := []domain.CashFlowTrendPoint{}
-	last = domain.CalendarDate(last)
-	for bucket := trendBucketStart(domain.CalendarDate(first), groupBy); !bucket.After(last); bucket = nextTrendBucket(bucket, groupBy) {
+	out := make([]domain.CashFlowTrendPoint, 0, len(buckets))
+	for _, bucket := range buckets {
 		p := byBucket[bucket]
 		out = append(out, domain.CashFlowTrendPoint{BucketStart: startOfDateIn(bucket, location), Income: p.Income, Expenses: p.Expenses, Net: p.Income - p.Expenses})
 	}

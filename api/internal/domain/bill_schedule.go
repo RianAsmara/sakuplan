@@ -21,7 +21,7 @@ import (
 func (b RecurringBill) Occurrences(from, through time.Time, location *time.Location) []time.Time {
 	from, through = CalendarDate(from), CalendarDate(through)
 	var out []time.Time
-	for due := range b.schedule(location) {
+	for due := range b.schedule(from, location) {
 		if due.After(through) {
 			break
 		}
@@ -40,7 +40,7 @@ func (b RecurringBill) UnpaidOccurrences(through time.Time, location *time.Locat
 
 // NextUnpaidOccurrence is the oldest unpaid due date. It may be in the past.
 func (b RecurringBill) NextUnpaidOccurrence(location *time.Location) time.Time {
-	for due := range b.schedule(location) {
+	for due := range b.schedule(time.Time{}, location) {
 		if !b.paid(due) {
 			return due
 		}
@@ -56,12 +56,14 @@ func (b RecurringBill) paid(due time.Time) bool {
 	return slices.ContainsFunc(b.PaidDueDates, func(p time.Time) bool { return CalendarDate(p).Equal(due) })
 }
 
-// schedule yields the due dates in order, without end.
-func (b RecurringBill) schedule(location *time.Location) func(yield func(time.Time) bool) {
+// schedule yields the due dates in order, without end. It skips ahead to about
+// from, so the cost of a range does not depend on how far away it is.
+func (b RecurringBill) schedule(from time.Time, location *time.Location) func(yield func(time.Time) bool) {
 	return func(yield func(time.Time) bool) {
 		created := CalendarDate(b.CreatedAt.In(location))
 		if b.Frequency == BillWeekly {
-			for due := created; yield(due); due = due.AddDate(0, 0, 7) {
+			weeks := max(0, int((from.Unix()-created.Unix())/(7*24*60*60)))
+			for due := created.AddDate(0, 0, 7*weeks); yield(due); due = due.AddDate(0, 0, 7) {
 			}
 			return
 		}
@@ -72,6 +74,9 @@ func (b RecurringBill) schedule(location *time.Location) func(yield func(time.Ti
 		month := created.Month()
 		if DateWithClampedDay(created.Year(), month, b.DueDay).Before(created) {
 			month++
+		}
+		if ahead := time.Month((from.Year()-created.Year())*12) + from.Month() - month; ahead > 0 {
+			month += ahead / step * step
 		}
 		for yield(DateWithClampedDay(created.Year(), month, b.DueDay)) {
 			month += step

@@ -8,6 +8,10 @@ import (
 	"github.com/sakuplan/api/internal/ports"
 )
 
+// maxBudgetDays is a leap year. The dates come from the client, and adding up the
+// bills of a period takes longer the longer it is.
+const maxBudgetDays = 366
+
 type BudgetService struct {
 	repo       domain.BudgetRepository
 	categories domain.CategoryRepository
@@ -43,6 +47,9 @@ func (s *BudgetService) CreateDraft(ctx context.Context, userID string, in Creat
 	}
 	if err := domain.ValidateDateRange(in.StartDate, in.EndDate); err != nil {
 		return domain.BudgetPeriod{}, err
+	}
+	if budgetTooLong(in.StartDate, in.EndDate) {
+		return domain.BudgetPeriod{}, domain.ErrInvalidInput
 	}
 	if in.ExpectedIncome < 0 || in.SavingsCommitment < 0 || in.MinimumBuffer < 0 {
 		return domain.BudgetPeriod{}, domain.ErrInvalidInput
@@ -89,6 +96,9 @@ func (s *BudgetService) Activate(ctx context.Context, user domain.User, budgetID
 		if b.Status != domain.BudgetDraft {
 			return domain.ErrConflict
 		}
+		if budgetTooLong(b.StartDate, b.EndDate) { // a draft from before the limit
+			return domain.ErrInvalidInput
+		}
 		for _, allocation := range b.Allocations {
 			category, categoryErr := s.categories.Get(txctx, user.ID, allocation.CategoryID)
 			if categoryErr != nil {
@@ -119,6 +129,8 @@ func (s *BudgetService) Activate(ctx context.Context, user domain.User, budgetID
 	}
 	return out, nil
 }
+
+func budgetTooLong(start, end time.Time) bool { return daysBetween(start, end) >= maxBudgetDays }
 
 // budgetShortfall compares a budget's obligations with its expected income.
 // Bills count once per due date in the period, whether or not they are paid.
