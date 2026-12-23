@@ -1,0 +1,275 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"slices"
+	"time"
+
+	"github.com/sakuplan/api/internal/domain"
+)
+
+// moneyModel recalculates docs/FINANCIAL_RULES.md the slow, obvious way: it
+// keeps what happened as plain records and walks the calendar one day at a time,
+// comparing dates as "2006-01-02" text. It shares no code with the services.
+type moneyModel struct {
+	zone     *time.Location
+	now      time.Time
+	payday   int
+	buffer   domain.Money
+	accounts []modelAccount
+	moves    []modelMove
+	bills    []modelBill
+	goals    []modelGoal
+	budgets  []modelBudget
+}
+
+type modelAccount struct {
+	id       string
+	opening  domain.Money
+	liquid   bool
+	archived bool
+}
+
+// modelMove is one transaction. A reversed one is treated as if it never was.
+type modelMove struct {
+	id       string
+	at       time.Time
+	change   map[string]domain.Money // per account
+	income   domain.Money
+	expense  domain.Money
+	category string
+	bill     string // with due, set for a bill payment
+	due      string
+	goal     string // with saved, set for a contribution
+	saved    domain.Money
+	reversed bool
+}
+
+type modelBill struct {
+	id      string
+	amount  domain.Money
+	dueDay  int
+	created string
+}
+
+type modelGoal struct {
+	id              string
+	monthly, target domain.Money
+}
+
+type modelBudget struct {
+	start, end      string
+	savings, buffer domain.Money
+	allocations     map[string]domain.Money
+}
+
+// moneyFigures is everything the app shows that this test compares.
+type moneyFigures struct {
+	Safe            domain.SafeToSpend
+	DaysUntilPayday int
+	BudgetTotal     domain.Money
+	BudgetUsed      domain.Money
+	NextBillDue     string
+	NextDue         map[string]string // per bill
+	Saved           map[string]domain.Money
+	Balances        map[string]domain.Money
+	Month           cashFigures
+	Range           cashFigures
+}
+
+type cashFigures struct {
+	Income, Expenses domain.Money
+	ByCategory       map[string]domain.Money
+	ByDay            map[string][2]domain.Money // income and expenses; quiet days left out
+}
+
+func parseDay(day string) time.Time {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+func dayAfter(day string, n int) string {
+	return parseDay(day).AddDate(0, 0, n).Format(time.DateOnly)
+}
+
+// isDueDay tells whether a day-of-month rule (a due day or a payday) hits day.
+func isDueDay(day string, dueDay int) bool {
+	d := parseDay(day)
+	lastOfMonth := d.AddDate(0, 0, 1).Day() == 1
+	return d.Day() == dueDay || (lastOfMonth && dueDay > d.Day())
+}
+
+func (m *moneyModel) day(at time.Time) string { return at.In(m.zone).Format(time.DateOnly) }
+func (m *moneyModel) today() string           { return m.day(m.now) }
+
+func (m *moneyModel) nextPayday() string {
+	for day := dayAfter(m.today(), 1); ; day = dayAfter(day, 1) {
+		if isDueDay(day, m.payday) {
+			return day
+		}
+	}
+}
+
+func (m *moneyModel) isPaid(billID, due string) bool {
+	return slices.ContainsFunc(m.moves, func(v modelMove) bool { return !v.reversed && v.bill == billID && v.due == due })
+}
+
+func (m *moneyModel) unpaid(b modelBill, through string) []string {
+	var out []string
+	for day := b.created; day <= through; day = dayAfter(day, 1) {
+		if isDueDay(day, b.dueDay) && !m.isPaid(b.id, day) {
+			out = append(out, day)
+		}
+	}
+	return out
+}
+
+func (m *moneyModel) nextUnpaid(b modelBill) string {
+	for day := b.created; ; day = dayAfter(day, 1) {
+		if isDueDay(day, b.dueDay) && !m.isPaid(b.id, day) {
+			return day
+		}
+	}
+}
+
+func (m *moneyModel) billsDue(first, last string) domain.Money {
+	var total domain.Money
+	for _, b := range m.bills {
+		for day := first; day <= last; day = dayAfter(day, 1) {
+			if day >= b.created && isDueDay(day, b.dueDay) {
+				total += b.amount
+			}
+		}
+	}
+	return total
+}
+
+func (m *moneyModel) balance(accountID string) domain.Money {
+	var total domain.Money
+	for _, a := range m.accounts {
+		if a.id == accountID {
+			total = a.opening
+		}
+	}
+	for _, v := range m.moves {
+		if !v.reversed {
+			total += v.change[accountID]
+		}
+	}
+	return total
+}
+
+// saved totals contributions to a goal, or to all goals for "", over the days
+// that match.
+func (m *moneyModel) saved(goalID string, match func(day string) bool) domain.Money {
+	var total domain.Money
+	for _, v := range m.moves {
+		if !v.reversed && v.goal != "" && (goalID == "" || v.goal == goalID) && match(m.day(v.at)) {
+			total += v.saved
+		}
+	}
+	return total
+}
+
+func anyDay(string) bool { return true }
+
+func (m *moneyModel) thisMonth(day string) bool { return day[:7] == m.today()[:7] }
+
+// goalNeeds is what a goal still reserves this month.
+func (m *moneyModel) goalNeeds(g modelGoal) domain.Money {
+	need := g.monthly - m.saved(g.id, m.thisMonth)
+	if missing := g.target - m.saved(g.id, anyDay); missing < need {
+		need = missing
+	}
+	if need < 0 {
+		return 0
+	}
+	return need
+}
+
+func (m *moneyModel) activeBudget() *modelBudget {
+	for i, b := range m.budgets {
+		if b.start <= m.today() && m.today() <= b.end {
+			return &m.budgets[i]
+		}
+	}
+	return nil
+}
+
+func (m *moneyModel) cash(match func(day string) bool) cashFigures {
+	out := cashFigures{ByCategory: map[string]domain.Money{}, ByDay: map[string][2]domain.Money{}}
+	for _, v := range m.moves {
+		day := m.day(v.at)
+		if v.reversed || v.income+v.expense == 0 || !match(day) {
+			continue
+		}
+		out.Income += v.income
+		out.Expenses += v.expense
+		if v.expense > 0 {
+			out.ByCategory[v.category] += v.expense
+		}
+		sums := out.ByDay[day]
+		out.ByDay[day] = [2]domain.Money{sums[0] + v.income, sums[1] + v.expense}
+	}
+	return out
+}
+
+func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
+	out := moneyFigures{NextDue: map[string]string{}, Saved: map[string]domain.Money{}, Balances: map[string]domain.Money{}}
+	safe := &out.Safe
+	for _, a := range m.accounts {
+		out.Balances[a.id] = m.balance(a.id)
+		if a.liquid && !a.archived {
+			safe.LiquidBalance += out.Balances[a.id]
+		}
+	}
+	payday := m.nextPayday()
+	for _, b := range m.bills {
+		safe.UpcomingBills += b.amount * domain.Money(len(m.unpaid(b, payday)))
+		next := m.nextUnpaid(b)
+		out.NextDue[b.id] = next
+		if out.NextBillDue == "" || next < out.NextBillDue {
+			out.NextBillDue = next
+		}
+	}
+	for _, g := range m.goals {
+		out.Saved[g.id] = m.saved(g.id, anyDay)
+		safe.RemainingSavingsCommitment += m.goalNeeds(g)
+	}
+	safe.MinimumBuffer = m.buffer
+	if b := m.activeBudget(); b != nil {
+		inPeriod := func(day string) bool { return b.start <= day && day <= b.end }
+		if left := b.savings - m.saved("", inPeriod); left > safe.RemainingSavingsCommitment {
+			safe.RemainingSavingsCommitment = left
+		}
+		if b.buffer > safe.MinimumBuffer {
+			safe.MinimumBuffer = b.buffer
+		}
+		spent := m.cash(inPeriod).ByCategory
+		for category, amount := range b.allocations {
+			out.BudgetTotal += amount
+			out.BudgetUsed += spent[category]
+		}
+	}
+	safe.UntilPayday = safe.LiquidBalance - safe.UpcomingBills - safe.RemainingSavingsCommitment - safe.MinimumBuffer
+	for day := m.today(); day <= payday; day = dayAfter(day, 1) {
+		safe.DaysRemaining++
+	}
+	out.DaysUntilPayday = safe.DaysRemaining - 1
+	safe.Daily = safe.UntilPayday / domain.Money(safe.DaysRemaining)
+	switch {
+	case safe.UntilPayday < 0:
+		safe.RiskLevel = "high"
+	case safe.Daily == 0:
+		safe.RiskLevel = "attention"
+	default:
+		safe.RiskLevel = "healthy"
+	}
+	out.Month = m.cash(m.thisMonth)
+	out.Range = m.cash(func(day string) bool { return rangeStart <= day && day <= rangeEnd })
+	return out
+}

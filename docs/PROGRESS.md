@@ -1,5 +1,52 @@
 # Progress
 
+## 2026-12-24 — API money rules, budget shortfall warning, login limits
+
+### Requirement IDs implemented
+
+- STS-002, BILL-003, BILL-004, BILL-005: one list of unpaid due dates, from the day a
+  bill was added, serves safe-to-spend, the dashboard, `next_due_date` and
+  notifications. Overdue bills stay reserved until paid.
+- BUD-004: activating a budget over its income answers `409 BUDGET_SHORTFALL` with the
+  figures; `acknowledge_shortfall` continues and is audited.
+- REC-003: `fixed_bills` and `category_weights` are optional.
+- AUTH-002: login attempts are limited per email and client address, and per client
+  address.
+- Reversing a bill payment or contribution also undoes its effect on the bill or goal.
+- Dates and periods follow the user's timezone.
+
+### Database migrations
+
+- `00006_void_bill_occurrences.sql`: `voided_at`, unique due dates only among
+  occurrences that are not voided, backfill for payments reversed earlier.
+
+### Decisions worth knowing
+
+- Budget periods are at most 366 days and report trends at most 366 points, because
+  the dates come from the client.
+- Behind a reverse proxy, set `TRUSTED_PROXIES` (see `.env.example`). Without it all
+  clients share the proxy's address and therefore its login limit.
+- Login limits live in process memory, so each API instance counts for itself.
+- Default category weights: Makanan 40, Transportasi 20, Tempat Tinggal 20,
+  Kesehatan 10, Pendidikan 10, Hiburan 10, Tagihan 0, categories the user added 10.
+
+### Tests
+
+- `money_rules_test.go`: hand-calculated cases, with the rulebook's worked example.
+- `money_properties_test.go`: random households with fixed seeds through the real
+  services on PostgreSQL, compared with an independent calculation
+  (`money_model_test.go`) after every step.
+- `money_concurrency_test.go`: parallel requests move money once.
+- `void_occurrences_migration_test.go`: backfill, rollback and reapply.
+
+### Open points
+
+- Budgets the app stored before this change may start and end one day early (local
+  midnight was read as a UTC date). They are not corrected.
+- `target_date` of a goal still has that conversion problem.
+- Changing an allocation compares savings, buffer and allocations with the income,
+  without bills. The contract describes the full BUD-004 check there.
+
 ## 2026-08-05 — dc-prototype Phase 1: auth redesign + 5-tab shell + Home wired to dashboard
 
 ### Requirement IDs implemented
