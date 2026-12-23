@@ -32,6 +32,8 @@ type Services struct {
 	Planning        *application.PlanningService
 	Recommendations *application.RecommendationService
 	Reporting       *application.ReportingService
+	Notifications   *application.NotificationService
+	Suggestions     *application.SuggestionService
 }
 
 type Server struct {
@@ -117,6 +119,14 @@ func (s *Server) routes() {
 
 	secured.Get("/planning/safe-to-spend", s.safeToSpend)
 	secured.Post("/planning/recommendations", s.recommendBudget)
+	secured.Get("/planning/suggestions", s.listSuggestions)
+	secured.Post("/planning/suggestions/:id/apply", s.applySuggestion)
+	secured.Post("/planning/suggestions/:id/dismiss", s.dismissSuggestion)
+
+	secured.Get("/notifications", s.listNotifications)
+	secured.Post("/notifications/:id/read", s.markNotificationRead)
+	secured.Get("/notification-preferences", s.getNotificationPreferences)
+	secured.Put("/notification-preferences", s.updateNotificationPreferences)
 
 	secured.Get("/dashboard", s.dashboard)
 	secured.Get("/reports/cash-flow", s.cashFlowReport)
