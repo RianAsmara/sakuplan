@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sakuplan/api/internal/adapters/postgres"
+	"github.com/sakuplan/api/internal/adapters/ratelimit"
 	"github.com/sakuplan/api/internal/adapters/security"
 	"github.com/sakuplan/api/internal/adapters/system"
 	"github.com/sakuplan/api/internal/application"
@@ -32,7 +33,7 @@ func TestPostgresSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := application.NewAuthService(postgres.NewUserRepo(store), postgres.NewSessionRepo(store), postgres.NewAuditRepo(store), testkit.Hasher{}, access, security.NewRefreshManager(), store, clock, ids, 24*time.Hour)
+	auth := application.NewAuthService(postgres.NewUserRepo(store), postgres.NewSessionRepo(store), postgres.NewAuditRepo(store), testkit.Hasher{}, access, security.NewRefreshManager(), ratelimit.NewMemory(5, 15*time.Minute), store, clock, ids, 24*time.Hour)
 	register := func(email, agent string) application.TokenPair {
 		t.Helper()
 		pair, registerErr := auth.Register(ctx, application.RegisterInput{Email: email, Password: "strong-password", DisplayName: "Test", UserAgent: agent, IPAddress: "127.0.0.1", AcceptedTermsVersion: "1", AcceptedPrivacyVersion: "1"})

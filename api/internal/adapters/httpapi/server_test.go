@@ -61,7 +61,7 @@ func newTestServer() (*Server, *testFixtures) {
 	access := testAccess{}
 
 	audits := &testkit.Audits{}
-	auth := application.NewAuthService(users, sessions, audits, testkit.Hasher{}, access, refresh, testkit.UOW{}, clock, ids, 30*24*time.Hour)
+	auth := application.NewAuthService(users, sessions, audits, testkit.Hasher{}, access, refresh, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 30*24*time.Hour)
 	profileService := application.NewUserService(users, audits, clock, ids)
 	accountService := application.NewAccountService(accounts, clock, ids)
 	categoryService := application.NewCategoryService(categories, clock, ids)

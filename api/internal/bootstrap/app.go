@@ -102,12 +102,16 @@ func newJWTManager(cfg config.Config) (ports.AccessTokenManager, error) {
 	return security.NewJWTManager(security.JWTConfig{Secret: cfg.JWTSecret, Issuer: cfg.JWTIssuer, Audience: cfg.JWTAudience, TTL: cfg.AccessTTL})
 }
 
+// newPasswordLimiter allows five password attempts per key in 15 minutes. Each
+// service gets its own, so their keys cannot collide.
+func newPasswordLimiter() ports.AttemptLimiter { return ratelimit.NewMemory(5, 15*time.Minute) }
+
 func newAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) *application.AuthService {
-	return application.NewAuthService(users, sessions, audits, hasher, access, refresh, uow, clock, ids, cfg.RefreshTTL)
+	return application.NewAuthService(users, sessions, audits, hasher, access, refresh, newPasswordLimiter(), uow, clock, ids, cfg.RefreshTTL)
 }
 
 func newAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) *application.AccountDeletionService {
-	return application.NewAccountDeletionService(users, sessions, data, jobs, audits, hasher, ratelimit.NewMemory(5, 15*time.Minute), uow, clock, ids, cfg.DeletionGrace)
+	return application.NewAccountDeletionService(users, sessions, data, jobs, audits, hasher, newPasswordLimiter(), uow, clock, ids, cfg.DeletionGrace)
 }
 
 func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService, notifications *application.NotificationService, suggestions *application.SuggestionService) httpapi.Services {

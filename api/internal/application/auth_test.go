@@ -3,20 +3,96 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sakuplan/api/internal/adapters/ratelimit"
 	"github.com/sakuplan/api/internal/application"
 	"github.com/sakuplan/api/internal/domain"
 	"github.com/sakuplan/api/internal/testkit"
 )
+
+func loginFixture() (*application.AuthService, *testkit.Users, *testkit.Audits, *testkit.Clock) {
+	clock := &testkit.Clock{Time: time.Date(2026, 7, 24, 10, 0, 0, 0, time.UTC)}
+	users, audits := testkit.NewUsers(), &testkit.Audits{}
+	users.ByID["u1"] = domain.User{ID: "u1", Email: "rian@example.com", PasswordHash: "hash:right", Status: domain.UserStatusActive}
+	svc := application.NewAuthService(users, testkit.NewSessions(), audits, testkit.Hasher{}, testkit.Access{}, &testkit.Refresh{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, time.Hour)
+	return svc, users, audits, clock
+}
+
+func TestLoginLimitsPasswordGuesses(t *testing.T) {
+	ctx := context.Background()
+	login := func(svc *application.AuthService, email, password, ip string) error {
+		_, err := svc.Login(ctx, application.LoginInput{Email: email, Password: password, IPAddress: ip})
+		return err
+	}
+	// A known and an unknown email must be indistinguishable.
+	for _, email := range []string{"rian@example.com", "nobody@example.com"} {
+		t.Run(email, func(t *testing.T) {
+			svc, _, audits, clock := loginFixture()
+			for i, spelling := range []string{email, strings.ToUpper(email), " " + email, email, email} {
+				if err := login(svc, spelling, "wrong", "10.0.0.1"); !errors.Is(err, domain.ErrInvalidCredentials) {
+					t.Fatalf("attempt %d: got %v, want invalid credentials", i+1, err)
+				}
+			}
+			if err := login(svc, email, "right", "10.0.0.1"); !errors.Is(err, domain.ErrRateLimited) {
+				t.Fatalf("sixth attempt: got %v, want rate limited", err)
+			}
+			if err := login(svc, email, "wrong", "10.0.0.2"); !errors.Is(err, domain.ErrInvalidCredentials) {
+				t.Fatalf("another address has its own budget: got %v", err)
+			}
+			if len(audits.Events) != 6 {
+				t.Fatalf("got %d audit events, want one per failed login", len(audits.Events))
+			}
+			for _, event := range audits.Events {
+				if text := strings.ToLower(fmt.Sprintf("%+v", event)); event.Action != "session.login_failed" || strings.Contains(text, "example.com") || strings.Contains(text, "wrong ") {
+					t.Fatalf("unexpected audit event: %+v", event)
+				}
+			}
+			clock.Time = clock.Time.Add(15 * time.Minute)
+			if err := login(svc, email, "wrong", "10.0.0.1"); !errors.Is(err, domain.ErrInvalidCredentials) {
+				t.Fatalf("after the window: got %v, want invalid credentials", err)
+			}
+		})
+	}
+
+	t.Run("a successful login clears the count", func(t *testing.T) {
+		svc, _, _, _ := loginFixture()
+		for range 3 {
+			for range 4 {
+				if err := login(svc, "rian@example.com", "wrong", "10.0.0.1"); !errors.Is(err, domain.ErrInvalidCredentials) {
+					t.Fatal(err)
+				}
+			}
+			if err := login(svc, "rian@example.com", "right", "10.0.0.1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	t.Run("a suspended account does not clear the count", func(t *testing.T) {
+		svc, users, _, _ := loginFixture()
+		user := users.ByID["u1"]
+		user.Status = domain.UserStatusSuspended
+		users.ByID["u1"] = user
+		for range 5 {
+			if err := login(svc, "rian@example.com", "right", "10.0.0.1"); !errors.Is(err, domain.ErrInactiveUser) {
+				t.Fatal(err)
+			}
+		}
+		if err := login(svc, "rian@example.com", "right", "10.0.0.1"); !errors.Is(err, domain.ErrRateLimited) {
+			t.Fatalf("got %v, want rate limited", err)
+		}
+	})
+}
 
 func authFixture() (*application.AuthService, *testkit.Users, *testkit.Sessions, *testkit.Refresh, testkit.Clock) {
 	clock := testkit.Clock{Time: time.Date(2026, 7, 24, 10, 0, 0, 0, time.UTC)}
 	users := testkit.NewUsers()
 	sessions := testkit.NewSessions()
 	refresh := &testkit.Refresh{}
-	svc := application.NewAuthService(users, sessions, &testkit.Audits{}, testkit.Hasher{}, testkit.Access{}, refresh, testkit.UOW{}, clock, &testkit.IDs{}, 30*24*time.Hour)
+	svc := application.NewAuthService(users, sessions, &testkit.Audits{}, testkit.Hasher{}, testkit.Access{}, refresh, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, 30*24*time.Hour)
 	return svc, users, sessions, refresh, clock
 }
 

@@ -18,14 +18,15 @@ type AuthService struct {
 	hasher     ports.PasswordHasher
 	access     ports.AccessTokenManager
 	refresh    ports.RefreshTokenManager
+	limiter    ports.AttemptLimiter
 	uow        ports.UnitOfWork
 	clock      ports.Clock
 	ids        ports.IDGenerator
 	refreshTTL time.Duration
 }
 
-func NewAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, refreshTTL time.Duration) *AuthService {
-	return &AuthService{users: users, sessions: sessions, audits: audits, hasher: hasher, access: access, refresh: refresh, uow: uow, clock: clock, ids: ids, refreshTTL: refreshTTL}
+func NewAuthService(users domain.UserRepository, sessions domain.SessionRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, access ports.AccessTokenManager, refresh ports.RefreshTokenManager, limiter ports.AttemptLimiter, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, refreshTTL time.Duration) *AuthService {
+	return &AuthService{users: users, sessions: sessions, audits: audits, hasher: hasher, access: access, refresh: refresh, limiter: limiter, uow: uow, clock: clock, ids: ids, refreshTTL: refreshTTL}
 }
 
 type RegisterInput struct {
@@ -77,30 +78,48 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (TokenPair
 	return pair, err
 }
 
+// Login limits attempts per email and client address. The attempt is counted
+// before the account is looked up, so an unknown email runs into the same limit
+// and the limit does not tell which emails exist.
 func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, error) {
 	in.Email = domain.NormalizeEmail(in.Email)
 	if in.Email == "" || len(in.Email) > 254 || in.Password == "" || len(in.Password) > 128 {
 		return TokenPair{}, domain.ErrInvalidCredentials
 	}
+	now := s.clock.Now()
+	limitKey := "login:" + in.Email + ":" + in.IPAddress
+	if !s.limiter.Take(limitKey, now) {
+		return TokenPair{}, domain.ErrRateLimited
+	}
 	user, err := s.users.GetByEmail(ctx, in.Email)
+	if errors.Is(err, domain.ErrNotFound) {
+		return TokenPair{}, s.denyLogin(ctx, domain.AuditEvent{ActorType: "anonymous", Reason: "unknown_account"}, now)
+	}
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return TokenPair{}, domain.ErrInvalidCredentials
-		}
 		return TokenPair{}, err
 	}
-	if err := s.hasher.Verify(user.PasswordHash, in.Password); err != nil {
-		return TokenPair{}, domain.ErrInvalidCredentials
+	if s.hasher.Verify(user.PasswordHash, in.Password) != nil {
+		return TokenPair{}, s.denyLogin(ctx, domain.AuditEvent{ActorType: "user", ActorID: user.ID, TargetID: user.ID, Reason: "wrong_password"}, now)
 	}
 	if user.Status != domain.UserStatusActive {
 		return TokenPair{}, domain.ErrInactiveUser
 	}
-	pair, err := s.newSession(ctx, user, in.UserAgent, in.IPAddress, s.clock.Now())
+	pair, err := s.newSession(ctx, user, in.UserAgent, in.IPAddress, now)
 	if err != nil {
 		return TokenPair{}, err
 	}
-	_ = s.audit(ctx, user.ID, "session.login", "user", user.ID, s.clock.Now())
+	s.limiter.Reset(limitKey)
+	_ = s.audit(ctx, user.ID, "session.login", "user", user.ID, now)
 	return pair, nil
+}
+
+// denyLogin records a failed login. The event never holds the email or password.
+func (s *AuthService) denyLogin(ctx context.Context, event domain.AuditEvent, now time.Time) error {
+	event.ID, event.Action, event.TargetType, event.OccurredAt = s.ids.New(), "session.login_failed", "user", now
+	if err := s.audits.Append(ctx, event); err != nil {
+		return err
+	}
+	return domain.ErrInvalidCredentials
 }
 
 func (s *AuthService) Refresh(ctx context.Context, plain string, userAgent, ip string) (TokenPair, error) {

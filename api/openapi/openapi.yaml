@@ -90,6 +90,11 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/TokenPair' }
         '401': { $ref: '#/components/responses/Error' }
+        '429':
+          description: RATE_LIMITED. Five failed attempts per email and client address in 15 minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
   /v1/auth/refresh:
     post:
       security: []

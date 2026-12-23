@@ -1276,6 +1276,15 @@ export interface operations {
         responses: {
             200: components["responses"]["TokenPair"];
             401: components["responses"]["Error"];
+            /** @description RATE_LIMITED. Five failed attempts per email and client address in 15 minutes. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     refreshToken: {
