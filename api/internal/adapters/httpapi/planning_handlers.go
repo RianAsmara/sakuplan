@@ -216,7 +216,7 @@ func (s *Server) safeToSpend(c fiber.Ctx) error {
 
 type recommendationRequest struct {
 	ExpectedIncome    domain.Money              `json:"expected_income"`
-	FixedBills        domain.Money              `json:"fixed_bills"`
+	FixedBills        *domain.Money             `json:"fixed_bills"`
 	DebtPayments      domain.Money              `json:"debt_payments"`
 	RequestedSavings  domain.Money              `json:"requested_savings"`
 	MinimumBuffer     domain.Money              `json:"minimum_buffer"`
@@ -231,7 +231,11 @@ func (s *Server) recommendBudget(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	v, err := s.svc.Recommendations.Generate(domain.RecommendationInput{ExpectedIncome: req.ExpectedIncome, FixedBills: req.FixedBills, DebtPayments: req.DebtPayments, RequestedSavings: req.RequestedSavings, MinimumBuffer: req.MinimumBuffer, Dependants: req.Dependants, Mode: req.Mode, CategoryWeights: req.CategoryWeights, LockedAllocations: req.LockedAllocations})
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Recommendations.Recommend(c, u, domain.RecommendationInput{ExpectedIncome: req.ExpectedIncome, DebtPayments: req.DebtPayments, RequestedSavings: req.RequestedSavings, MinimumBuffer: req.MinimumBuffer, Dependants: req.Dependants, Mode: req.Mode, CategoryWeights: req.CategoryWeights, LockedAllocations: req.LockedAllocations}, req.FixedBills)
 	if err != nil {
 		return err
 	}

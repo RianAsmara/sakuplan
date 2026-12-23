@@ -70,7 +70,7 @@ func newTestServer() (*Server, *testFixtures) {
 	billService := application.NewBillService(bills, accounts, categories, transactions, testkit.UOW{}, clock, ids)
 	goalService := application.NewGoalService(goals, accounts, transactions, testkit.UOW{}, clock, ids)
 	planningService := application.NewPlanningService(accounts, budgets, bills, goals, clock)
-	recommendationService := application.NewRecommendationService()
+	recommendationService := application.NewRecommendationService(categories, bills, clock)
 	reportingService := application.NewReportingService(accounts, budgets, bills, goals, categories, transactions, planningService, clock)
 
 	server := NewServer(Services{

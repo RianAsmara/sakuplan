@@ -33,7 +33,7 @@ func TestSafeToSpendProtectsBillsSavingsAndBuffer(t *testing.T) {
 }
 
 func TestRecommendationIsDeterministicAndConservesMoney(t *testing.T) {
-	svc := application.NewRecommendationService()
+	svc := application.NewRecommendationService(nil, nil, nil)
 	in := domain.RecommendationInput{ExpectedIncome: 10000000, FixedBills: 3000000, DebtPayments: 1000000, MinimumBuffer: 500000, Mode: domain.RecommendationBalanced}
 	a, err := svc.Generate(in)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestRecommendationIsDeterministicAndConservesMoney(t *testing.T) {
 }
 
 func TestRecommendationAllocatesRemainderWhenLastSortedCategoryIsLocked(t *testing.T) {
-	svc := application.NewRecommendationService()
+	svc := application.NewRecommendationService(nil, nil, nil)
 	got, err := svc.Generate(domain.RecommendationInput{
 		ExpectedIncome: 1003,
 		Mode:           domain.RecommendationFlexible,
@@ -131,7 +131,7 @@ func TestBudgetRejectsOverflowingAllocationTotal(t *testing.T) {
 }
 
 func TestRecommendationHandlesMaximumMoneyWithoutOverflow(t *testing.T) {
-	svc := application.NewRecommendationService()
+	svc := application.NewRecommendationService(nil, nil, nil)
 	input := domain.RecommendationInput{
 		ExpectedIncome: domain.Money(math.MaxInt64),
 		Mode:           domain.RecommendationFlexible,
@@ -155,7 +155,7 @@ func TestRecommendationHandlesMaximumMoneyWithoutOverflow(t *testing.T) {
 }
 
 func TestRecommendationRejectsMandatoryTotalOverflow(t *testing.T) {
-	_, err := application.NewRecommendationService().Generate(domain.RecommendationInput{
+	_, err := application.NewRecommendationService(nil, nil, nil).Generate(domain.RecommendationInput{
 		ExpectedIncome: domain.Money(math.MaxInt64),
 		FixedBills:     domain.Money(math.MaxInt64),
 		DebtPayments:   1,

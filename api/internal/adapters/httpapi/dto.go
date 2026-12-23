@@ -229,6 +229,13 @@ type recommendationResponse struct {
 }
 
 func mapRecommendation(v domain.Recommendation) recommendationResponse {
+	// The contract has no null here; there are none of either in many cases.
+	if v.Allocations == nil {
+		v.Allocations = map[string]domain.Money{}
+	}
+	if v.Warnings == nil {
+		v.Warnings = []string{}
+	}
 	return recommendationResponse{Mode: v.Mode, SavingsCommitment: v.SavingsCommitment, MinimumBuffer: v.MinimumBuffer, Allocations: v.Allocations, Unallocated: v.Unallocated, Warnings: v.Warnings, ReasonCodes: v.ReasonCodes}
 }
 
