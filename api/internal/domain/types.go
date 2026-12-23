@@ -35,6 +35,19 @@ var (
 	ErrSameAccountTransfer = errors.New("source and destination accounts must differ")
 )
 
+// BudgetShortfallError reports a budget whose obligations exceed its income. The
+// user may activate it anyway, so it carries the figures to show (BUD-004).
+type BudgetShortfallError struct {
+	ExpectedIncome    Money
+	FixedBills        Money
+	SavingsCommitment Money
+	MinimumBuffer     Money
+	Allocations       Money
+	Shortfall         Money
+}
+
+func (e BudgetShortfallError) Error() string { return "budget obligations exceed the expected income" }
+
 type FieldError struct {
 	Field   string `json:"field"`
 	Message string `json:"message"`

@@ -95,7 +95,12 @@ func Run(ctx context.Context, logger *slog.Logger, svc Services, clock ports.Clo
 	}
 	logger.Info("seed_accounts_created", "count", 3)
 
-	now := clock.Now()
+	// The budget covers the current month of the demo user's calendar.
+	location, err := time.LoadLocation(pair.User.Timezone)
+	if err != nil {
+		return fmt.Errorf("load demo user timezone: %w", err)
+	}
+	now := clock.Now().In(location)
 	daysAgo := func(n int) time.Time { return now.AddDate(0, 0, -n) }
 
 	type txSeed struct {
@@ -151,7 +156,7 @@ func Run(ctx context.Context, logger *slog.Logger, svc Services, clock ports.Clo
 	if err != nil {
 		return fmt.Errorf("create budget draft: %w", err)
 	}
-	if _, err := svc.Budgets.Activate(ctx, userID, draft.ID); err != nil {
+	if _, err := svc.Budgets.Activate(ctx, pair.User, draft.ID, false); err != nil {
 		return fmt.Errorf("activate budget: %w", err)
 	}
 	logger.Info("seed_budget_activated", "period", fmt.Sprintf("%s..%s", monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02")))

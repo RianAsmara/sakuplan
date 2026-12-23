@@ -44,6 +44,14 @@ func inUserTimezone(user domain.User, at time.Time) (time.Time, error) {
 	return at.In(location), nil
 }
 
+// calendarDateIn is the date an instant falls on in location.
+func calendarDateIn(at time.Time, location *time.Location) time.Time {
+	if at.IsZero() {
+		return at
+	}
+	return domain.CalendarDate(at.In(location))
+}
+
 // startOfDateIn is the instant a calendar date begins in location. Where clocks
 // skip midnight, time.Date can land on the evening before; the date then begins
 // an hour later.

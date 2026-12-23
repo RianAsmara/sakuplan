@@ -21,7 +21,7 @@ func TestPostgresSuggestionApplyEditsActiveBudget(t *testing.T) {
 	s := newInboxSetup(t, store, now)
 	s.activeBudget(t, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), map[string]domain.Money{foodCategory: 100_000})
 	s.spend(t, foodCategory, 600_000, time.Date(2026, 7, 5, 0, 0, 0, 0, time.UTC))
-	budgets := application.NewBudgetService(s.budgets, s.categories, postgres.NewAuditRepo(store), store, s.clock, s.ids)
+	budgets := application.NewBudgetService(s.budgets, s.categories, s.bills, postgres.NewAuditRepo(store), store, s.clock, s.ids)
 	svc := application.NewSuggestionService(s.suggestions, s.users, s.budgets, s.categories, s.transactions, budgets, nil, application.DefaultExplanationLimits(), store, s.clock, s.ids)
 	items, err := svc.List(ctx, s.user.ID)
 	if err != nil || len(items) != 1 {

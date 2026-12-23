@@ -57,7 +57,7 @@ func seedFullUser(t *testing.T, store *postgres.Store, clock fixedClock, email s
 	must(err)
 	_, err = ledger.Reverse(ctx, user.ID, expense.ID, application.ReverseTransactionInput{Reason: "test", IdempotencyKey: "seed-reversal"})
 	must(err)
-	draft, err := application.NewBudgetService(postgres.NewBudgetRepo(store), categories, audits, store, clock, ids).CreateDraft(ctx, user.ID, application.CreateBudgetInput{StartDate: clock.now, EndDate: clock.now, ExpectedIncome: 1000, Allocations: map[string]domain.Money{category.ID: 100}})
+	draft, err := application.NewBudgetService(postgres.NewBudgetRepo(store), categories, bills, audits, store, clock, ids).CreateDraft(ctx, user.ID, application.CreateBudgetInput{StartDate: clock.now, EndDate: clock.now, ExpectedIncome: 1000, Allocations: map[string]domain.Money{category.ID: 100}})
 	must(err)
 	billService := application.NewBillService(bills, accounts, categories, transactions, store, clock, ids)
 	bill, err := billService.Create(ctx, user.ID, domain.RecurringBill{Name: "Listrik", Amount: 1000, DueDay: clock.now.Day(), CategoryID: category.ID, AccountID: account.ID})

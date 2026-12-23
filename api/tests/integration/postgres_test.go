@@ -132,7 +132,7 @@ func TestPostgresLedgerAndBudgetConstraints(t *testing.T) {
 	user := createUser(t, users, ids, now)
 	accountService := application.NewAccountService(accounts, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, store, clock, ids)
-	budgetService := application.NewBudgetService(budgets, categories, postgres.NewAuditRepo(store), store, clock, ids)
+	budgetService := application.NewBudgetService(budgets, categories, postgres.NewBillRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 
 	cash, err := accountService.Create(ctx, user.ID, application.CreateAccountInput{
 		Name:           "Cash",
@@ -200,7 +200,7 @@ func TestPostgresLedgerAndBudgetConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := budgetService.Activate(ctx, user.ID, firstBudget.ID); err != nil {
+	if _, err := budgetService.Activate(ctx, user, firstBudget.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	secondBudget, err := budgetService.CreateDraft(ctx, user.ID, application.CreateBudgetInput{
@@ -212,7 +212,7 @@ func TestPostgresLedgerAndBudgetConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := budgetService.Activate(ctx, user.ID, secondBudget.ID); !errors.Is(err, domain.ErrConflict) {
+	if _, err := budgetService.Activate(ctx, user, secondBudget.ID, false); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("expected overlapping active budget conflict, got %v", err)
 	}
 }
@@ -235,7 +235,7 @@ func TestPostgresReportingQueries(t *testing.T) {
 	user := createUser(t, users, ids, now)
 	accountService := application.NewAccountService(accounts, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, store, clock, ids)
-	budgetService := application.NewBudgetService(budgets, categories, postgres.NewAuditRepo(store), store, clock, ids)
+	budgetService := application.NewBudgetService(budgets, categories, postgres.NewBillRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 
 	cash, err := accountService.Create(ctx, user.ID, application.CreateAccountInput{
 		Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 5_000_000, Spendable: true,

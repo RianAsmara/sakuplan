@@ -66,7 +66,7 @@ func newTestServer() (*Server, *testFixtures) {
 	accountService := application.NewAccountService(accounts, clock, ids)
 	categoryService := application.NewCategoryService(categories, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, testkit.UOW{}, clock, ids)
-	budgetService := application.NewBudgetService(budgets, categories, audits, testkit.UOW{}, clock, ids)
+	budgetService := application.NewBudgetService(budgets, categories, bills, audits, testkit.UOW{}, clock, ids)
 	billService := application.NewBillService(bills, accounts, categories, transactions, testkit.UOW{}, clock, ids)
 	goalService := application.NewGoalService(goals, accounts, transactions, testkit.UOW{}, clock, ids)
 	planningService := application.NewPlanningService(accounts, budgets, bills, goals, clock)

@@ -195,12 +195,16 @@ func dateQuery(c fiber.Ctx, key string) (time.Time, error) {
 func (s *Server) errorHandler(c fiber.Ctx, err error) error {
 	status, code, message := fiber.StatusInternalServerError, "INTERNAL_ERROR", "an unexpected error occurred"
 	var validation domain.ValidationError
+	var shortfall domain.BudgetShortfallError
+	var details any
 	var fiberErr *fiber.Error
 	switch {
 	case errors.As(err, &fiberErr):
 		status, code, message = fiberErr.Code, "HTTP_ERROR", fiberErr.Message
 	case errors.As(err, &validation):
 		status, code, message = fiber.StatusUnprocessableEntity, "VALIDATION_ERROR", validation.Error()
+	case errors.As(err, &shortfall):
+		status, code, message, details = fiber.StatusConflict, "BUDGET_SHORTFALL", shortfall.Error(), mapBudgetShortfall(shortfall)
 	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidAmount), errors.Is(err, domain.ErrSameAccountTransfer):
 		status, code, message = fiber.StatusBadRequest, "INVALID_REQUEST", err.Error()
 	case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, domain.ErrInvalidCredentials):
@@ -219,5 +223,9 @@ func (s *Server) errorHandler(c fiber.Ctx, err error) error {
 	if status >= 500 {
 		s.logger.Error("request_failed", "request_id", c.Locals(localRequestID), "error", err)
 	}
-	return c.Status(status).JSON(fiber.Map{"error": fiber.Map{"code": code, "message": message, "request_id": c.Locals(localRequestID)}})
+	body := fiber.Map{"code": code, "message": message, "request_id": c.Locals(localRequestID)}
+	if details != nil {
+		body["details"] = details
+	}
+	return c.Status(status).JSON(fiber.Map{"error": body})
 }

@@ -117,6 +117,19 @@ func mapBudget(v domain.BudgetPeriod) budgetResponse {
 	return budgetResponse{ID: v.ID, StartDate: v.StartDate, EndDate: v.EndDate, ExpectedIncome: v.ExpectedIncome, SavingsCommitment: v.SavingsCommitment, MinimumBuffer: v.MinimumBuffer, Status: v.Status, Source: v.Source, Allocations: allocations}
 }
 
+type budgetShortfallResponse struct {
+	ExpectedIncome    domain.Money `json:"expected_income"`
+	FixedBills        domain.Money `json:"fixed_bills"`
+	SavingsCommitment domain.Money `json:"savings_commitment"`
+	MinimumBuffer     domain.Money `json:"minimum_buffer"`
+	Allocations       domain.Money `json:"allocations"`
+	Shortfall         domain.Money `json:"shortfall"`
+}
+
+func mapBudgetShortfall(v domain.BudgetShortfallError) budgetShortfallResponse {
+	return budgetShortfallResponse(v)
+}
+
 type billResponse struct {
 	ID              string               `json:"id"`
 	Name            string               `json:"name"`

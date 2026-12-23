@@ -67,12 +67,12 @@ func (s *inboxSetup) spend(t *testing.T, categoryID string, amount domain.Money,
 
 func (s *inboxSetup) activeBudget(t *testing.T, start time.Time, allocations map[string]domain.Money) domain.BudgetPeriod {
 	t.Helper()
-	svc := application.NewBudgetService(s.budgets, s.categories, postgres.NewAuditRepo(s.store), s.store, s.clock, s.ids)
+	svc := application.NewBudgetService(s.budgets, s.categories, s.bills, postgres.NewAuditRepo(s.store), s.store, s.clock, s.ids)
 	draft, err := svc.CreateDraft(context.Background(), s.user.ID, application.CreateBudgetInput{StartDate: start, EndDate: start.AddDate(0, 1, -1), ExpectedIncome: 5_000_000, Allocations: allocations})
 	if err != nil {
 		t.Fatal(err)
 	}
-	active, err := svc.Activate(context.Background(), s.user.ID, draft.ID)
+	active, err := svc.Activate(context.Background(), s.user, draft.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

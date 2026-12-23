@@ -23,7 +23,7 @@ func TestPostgresSetAllocation(t *testing.T) {
 	now := time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC)
 	ids := system.NewIDGenerator()
 	budgets := postgres.NewBudgetRepo(store)
-	svc := application.NewBudgetService(budgets, postgres.NewCategoryRepo(store), postgres.NewAuditRepo(store), store, fixedClock{now: now}, ids)
+	svc := application.NewBudgetService(budgets, postgres.NewCategoryRepo(store), postgres.NewBillRepo(store), postgres.NewAuditRepo(store), store, fixedClock{now: now}, ids)
 	user := createUser(t, postgres.NewUserRepo(store), ids, now)
 	const food, transport = "00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000102"
 
@@ -31,7 +31,7 @@ func TestPostgresSetAllocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = svc.Activate(ctx, user.ID, draft.ID); err != nil {
+	if _, err = svc.Activate(ctx, user, draft.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	allocated := func() map[string]domain.Money {

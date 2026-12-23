@@ -23,21 +23,44 @@ func (s *Server) createBudget(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	v, err := s.svc.Budgets.CreateDraft(c, userID(c), application.CreateBudgetInput{StartDate: req.StartDate, EndDate: req.EndDate, ExpectedIncome: req.ExpectedIncome, SavingsCommitment: req.SavingsCommitment, MinimumBuffer: req.MinimumBuffer, Source: req.Source, Allocations: req.Allocations})
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Budgets.CreateDraft(c, u.ID, application.CreateBudgetInput{StartDate: req.StartDate, EndDate: req.EndDate, ExpectedIncome: req.ExpectedIncome, SavingsCommitment: req.SavingsCommitment, MinimumBuffer: req.MinimumBuffer, Source: req.Source, Allocations: req.Allocations, Timezone: u.Timezone})
 	if err != nil {
 		return err
 	}
 	return c.Status(fiber.StatusCreated).JSON(mapBudget(v))
 }
+
+type activateBudgetRequest struct {
+	AcknowledgeShortfall bool `json:"acknowledge_shortfall"`
+}
+
 func (s *Server) activateBudget(c fiber.Ctx) error {
-	v, err := s.svc.Budgets.Activate(c, userID(c), c.Params("id"))
+	var req activateBudgetRequest
+	if len(c.Body()) > 0 { // the body is optional
+		if err := c.Bind().Body(&req); err != nil {
+			return domain.ErrInvalidInput
+		}
+	}
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Budgets.Activate(c, u, c.Params("id"), req.AcknowledgeShortfall)
 	if err != nil {
 		return err
 	}
 	return c.JSON(mapBudget(v))
 }
 func (s *Server) activeBudget(c fiber.Ctx) error {
-	v, err := s.svc.Budgets.Active(c, userID(c), time.Time{})
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Budgets.Active(c, u)
 	if err != nil {
 		return err
 	}
