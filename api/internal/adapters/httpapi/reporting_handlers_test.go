@@ -66,7 +66,7 @@ func TestCashFlowReportInvalidGroupByRejected(t *testing.T) {
 	server, _ := newTestServer()
 	token := registerTestUser(t, server, "cashflow-invalid@example.com")
 
-	resp, body := requestJSON(t, server.App(), http.MethodGet, "/v1/reports/cash-flow?group_by=month", token, nil)
+	resp, body := requestJSON(t, server.App(), http.MethodGet, "/v1/reports/cash-flow?group_by=year", token, nil)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}

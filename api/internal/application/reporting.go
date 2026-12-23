@@ -149,7 +149,7 @@ func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in Ca
 	if groupBy == "" {
 		groupBy = "day"
 	}
-	if groupBy != "day" && groupBy != "week" {
+	if groupBy != "day" && groupBy != "week" && groupBy != "month" {
 		return domain.CashFlowReport{}, domain.ErrInvalidInput
 	}
 
@@ -295,11 +295,25 @@ func topSpendCategories(spent map[string]domain.Money, names map[string]string, 
 }
 
 func trendBucketStart(t time.Time, groupBy string) time.Time {
-	if groupBy != "week" {
+	switch groupBy {
+	case "week":
+		return t.AddDate(0, 0, -(int(t.Weekday())+6)%7)
+	case "month":
+		return t.AddDate(0, 0, 1-t.Day())
+	default:
 		return t
 	}
-	offset := (int(t.Weekday()) + 6) % 7
-	return t.AddDate(0, 0, -offset)
+}
+
+func nextTrendBucket(t time.Time, groupBy string) time.Time {
+	switch groupBy {
+	case "week":
+		return t.AddDate(0, 0, 7)
+	case "month":
+		return t.AddDate(0, 1, 0)
+	default:
+		return t.AddDate(0, 0, 1)
+	}
 }
 
 func buildTrend(raw []domain.TrendPoint, start, end time.Time, groupBy string) []domain.CashFlowTrendPoint {
@@ -307,12 +321,8 @@ func buildTrend(raw []domain.TrendPoint, start, end time.Time, groupBy string) [
 	for _, p := range raw {
 		byBucket[p.BucketStart.UTC().Unix()] = p
 	}
-	step := 1
-	if groupBy == "week" {
-		step = 7
-	}
 	out := []domain.CashFlowTrendPoint{}
-	for cursor := trendBucketStart(start, groupBy); !cursor.After(end); cursor = cursor.AddDate(0, 0, step) {
+	for cursor := trendBucketStart(start, groupBy); !cursor.After(end); cursor = nextTrendBucket(cursor, groupBy) {
 		p := byBucket[cursor.UTC().Unix()]
 		out = append(out, domain.CashFlowTrendPoint{BucketStart: cursor, Income: p.Income, Expenses: p.Expenses, Net: p.Income - p.Expenses})
 	}

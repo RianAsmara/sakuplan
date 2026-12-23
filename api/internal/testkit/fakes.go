@@ -388,7 +388,7 @@ func (r *Transactions) CashFlowTrend(_ context.Context, u string, s, e time.Time
 		if t.Type != domain.TransactionIncome && t.Type != domain.TransactionExpense {
 			continue
 		}
-		bucket := trendBucket(t.OccurredAt, groupBy)
+		bucket := trendBucket(t.OccurredAt.In(s.Location()), groupBy)
 		p := buckets[bucket]
 		p.BucketStart = bucket
 		switch t.Type {
@@ -409,6 +409,9 @@ func (r *Transactions) CashFlowTrend(_ context.Context, u string, s, e time.Time
 func trendBucket(t time.Time, groupBy string) time.Time {
 	y, m, d := t.Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	if groupBy == "month" {
+		return day.AddDate(0, 0, 1-d)
+	}
 	if groupBy != "week" {
 		return day
 	}

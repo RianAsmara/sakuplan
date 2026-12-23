@@ -213,7 +213,7 @@ func TestCashFlowInvalidGroupByRejected(t *testing.T) {
 	ctx := context.Background()
 	_, _ = accounts.Create(ctx, domain.FinancialAccount{ID: "a1", UserID: "u1", Spendable: true})
 
-	_, err := svc.CashFlow(ctx, domain.User{ID: "u1"}, application.CashFlowInput{GroupBy: "month"})
+	_, err := svc.CashFlow(ctx, domain.User{ID: "u1"}, application.CashFlowInput{GroupBy: "year"})
 	if !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}

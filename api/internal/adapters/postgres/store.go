@@ -355,8 +355,10 @@ func (s *Store) CashFlowTotals(ctx context.Context, u string, start, end time.Ti
 	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) FROM financial_transactions WHERE user_id=$1 AND type IN ('income','expense') AND reversed_by_id IS NULL AND occurred_at >= $2 AND occurred_at < $3`, u, start, end).Scan(&income, &expenses)
 	return income, expenses, mapError(err)
 }
+
+// CashFlowTrend buckets on the calendar of start's timezone.
 func (s *Store) CashFlowTrend(ctx context.Context, u string, start, end time.Time, groupBy string) ([]domain.TrendPoint, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT date_trunc($4,occurred_at) AS bucket,COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) FROM financial_transactions WHERE user_id=$1 AND type IN ('income','expense') AND reversed_by_id IS NULL AND occurred_at >= $2 AND occurred_at < $3 GROUP BY 1 ORDER BY 1`, u, start, end, groupBy)
+	rows, err := s.db(ctx).Query(ctx, `SELECT date_trunc($4,occurred_at,$5) AS bucket,COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) FROM financial_transactions WHERE user_id=$1 AND type IN ('income','expense') AND reversed_by_id IS NULL AND occurred_at >= $2 AND occurred_at < $3 GROUP BY 1 ORDER BY 1`, u, start, end, groupBy, start.Location().String())
 	if err != nil {
 		return nil, err
 	}
