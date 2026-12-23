@@ -48,6 +48,8 @@ func coreProviders() fx.Option {
 		fx.Annotate(postgres.NewAuditRepo, fx.As(new(domain.AuditRepository))),
 		fx.Annotate(postgres.NewJobRepo, fx.As(new(domain.JobRepository))),
 		fx.Annotate(postgres.NewUserDataRepo, fx.As(new(domain.UserDataRepository))),
+		fx.Annotate(postgres.NewNotificationRepo, fx.As(new(domain.NotificationRepository))),
+		fx.Annotate(postgres.NewSuggestionRepo, fx.As(new(domain.SuggestionRepository))),
 		newAuthService,
 		newAccountDeletionService,
 		application.NewUserService,
@@ -60,6 +62,8 @@ func coreProviders() fx.Option {
 		application.NewPlanningService,
 		application.NewRecommendationService,
 		application.NewReportingService,
+		application.NewNotificationService,
+		newSuggestionService,
 	)
 }
 
@@ -106,8 +110,8 @@ func newAccountDeletionService(users domain.UserRepository, sessions domain.Sess
 	return application.NewAccountDeletionService(users, sessions, data, jobs, audits, hasher, ratelimit.NewMemory(5, 15*time.Minute), uow, clock, ids, cfg.DeletionGrace)
 }
 
-func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService) httpapi.Services {
-	return httpapi.Services{Auth: auth, Profiles: profiles, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals, Planning: planning, Recommendations: recommendations, Reporting: reporting, Deletion: deletion}
+func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService, notifications *application.NotificationService, suggestions *application.SuggestionService) httpapi.Services {
+	return httpapi.Services{Auth: auth, Profiles: profiles, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals, Planning: planning, Recommendations: recommendations, Reporting: reporting, Deletion: deletion, Notifications: notifications, Suggestions: suggestions}
 }
 
 func runHTTPServer(lc fx.Lifecycle, server *httpapi.Server, cfg config.Config, logger *slog.Logger) {

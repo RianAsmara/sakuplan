@@ -10,6 +10,7 @@ func TestLoadDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("JWT_SECRET", "01234567890123456789012345678901")
 	t.Setenv("ACCESS_TOKEN_TTL", "20m")
 	t.Setenv("DB_MAX_CONNS", "15")
+	t.Setenv("SUMOPOD_API_KEY", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -50,5 +51,35 @@ func TestLoadRejectsDeletionGraceShorterThanAccessToken(t *testing.T) {
 	t.Setenv("ACCOUNT_DELETION_GRACE", "1m")
 	if _, err = Load(); err == nil {
 		t.Fatal("expected ACCOUNT_DELETION_GRACE validation error")
+	}
+}
+
+func TestLoadAISettings(t *testing.T) {
+	cases := []struct {
+		name, env, key, baseURL string
+		ok                      bool
+	}{
+		{"no key uses templates only", "production", "", "", true},
+		{"default provider", "production", "test-key", "", true},
+		{"plain http in production", "production", "test-key", "http://ai.example.com/v1", false},
+		{"plain http in development", "development", "test-key", "http://localhost:4000/v1", true},
+		{"not a URL", "development", "test-key", "ai.example.com", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://localhost/sakuplan")
+			t.Setenv("JWT_SECRET", "01234567890123456789012345678901")
+			t.Setenv("APP_ENV", tc.env)
+			t.Setenv("SUMOPOD_API_KEY", tc.key)
+			t.Setenv("AI_BASE_URL", tc.baseURL)
+			t.Setenv("AI_MODEL", "")
+			cfg, err := Load()
+			if (err == nil) != tc.ok {
+				t.Fatalf("err = %v, want ok = %v", err, tc.ok)
+			}
+			if tc.ok && tc.baseURL == "" && (cfg.AIBaseURL != "https://ai.sumopod.com/v1" || cfg.AIModel != "gpt-4o-mini") {
+				t.Fatalf("unexpected defaults: %s %s", cfg.AIBaseURL, cfg.AIModel)
+			}
+		})
 	}
 }

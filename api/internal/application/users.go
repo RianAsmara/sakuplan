@@ -55,8 +55,11 @@ func (s *UserService) Update(ctx context.Context, userID string, in UpdateProfil
 	user.Timezone = in.Timezone
 	user.Payday = in.Payday
 	user.MinimumBuffer = in.MinimumBuffer
-	user.AIConsent = in.AIConsent
 	user.UpdatedAt = s.clock.Now()
+	var metadata map[string]string
+	if in.AIConsent != user.AIConsent {
+		metadata = applyAIConsent(&user, in.AIConsent)
+	}
 	updated, err := s.users.UpdateProfile(ctx, user)
 	if err != nil {
 		return domain.User{}, err
@@ -69,8 +72,23 @@ func (s *UserService) Update(ctx context.Context, userID string, in UpdateProfil
 			Action:     "user.profile_updated",
 			TargetType: "user",
 			TargetID:   userID,
+			Metadata:   metadata,
 			OccurredAt: user.UpdatedAt,
 		})
 	}
 	return updated, nil
+}
+
+// applyAIConsent records the version and time only when consent turns on, so an
+// unrelated profile edit never re-consents to a newer version (AI-004). It
+// returns the audit metadata for the change.
+func applyAIConsent(user *domain.User, granted bool) map[string]string {
+	user.AIConsent = granted
+	if !granted {
+		user.AIConsentVersion, user.AIConsentAt = "", nil
+		return map[string]string{"ai_consent": "withdrawn"}
+	}
+	at := user.UpdatedAt
+	user.AIConsentVersion, user.AIConsentAt = domain.AIConsentVersion, &at
+	return map[string]string{"ai_consent": "granted", "ai_consent_version": domain.AIConsentVersion}
 }

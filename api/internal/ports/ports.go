@@ -52,3 +52,17 @@ type UnitOfWork interface {
 type HealthChecker interface {
 	Ping(context.Context) error
 }
+
+// SuggestionFacts is everything the AI provider receives about a suggestion.
+type SuggestionFacts struct {
+	ReasonCode      domain.SuggestionReason
+	CategoryName    string
+	AverageAmount   domain.Money
+	CurrentAmount   domain.Money
+	SuggestedAmount domain.Money
+}
+
+// SuggestionExplainer returns untrusted text; callers must sanitize it.
+type SuggestionExplainer interface {
+	Explain(context.Context, SuggestionFacts) (string, error)
+}

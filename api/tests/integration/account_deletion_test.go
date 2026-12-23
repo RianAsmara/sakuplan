@@ -57,7 +57,7 @@ func seedFullUser(t *testing.T, store *postgres.Store, clock fixedClock, email s
 	must(err)
 	_, err = ledger.Reverse(ctx, user.ID, expense.ID, application.ReverseTransactionInput{Reason: "test", IdempotencyKey: "seed-reversal"})
 	must(err)
-	_, err = application.NewBudgetService(postgres.NewBudgetRepo(store), categories, audits, store, clock, ids).CreateDraft(ctx, user.ID, application.CreateBudgetInput{StartDate: clock.now, EndDate: clock.now, ExpectedIncome: 1000, Allocations: map[string]domain.Money{category.ID: 100}})
+	draft, err := application.NewBudgetService(postgres.NewBudgetRepo(store), categories, audits, store, clock, ids).CreateDraft(ctx, user.ID, application.CreateBudgetInput{StartDate: clock.now, EndDate: clock.now, ExpectedIncome: 1000, Allocations: map[string]domain.Money{category.ID: 100}})
 	must(err)
 	billService := application.NewBillService(bills, accounts, categories, transactions, store, clock, ids)
 	bill, err := billService.Create(ctx, user.ID, domain.RecurringBill{Name: "Listrik", Amount: 1000, DueDay: 10, CategoryID: category.ID, AccountID: account.ID})
@@ -68,6 +68,14 @@ func seedFullUser(t *testing.T, store *postgres.Store, clock fixedClock, email s
 	goal, err := goalService.Create(ctx, user.ID, domain.SavingGoal{Name: "Liburan", TargetAmount: 1_000_000})
 	must(err)
 	_, err = goalService.Contribute(ctx, user.ID, application.ContributeInput{GoalID: goal.ID, AccountID: account.ID, Amount: 10_000, OccurredAt: clock.now, IdempotencyKey: "seed-contribution"})
+	must(err)
+
+	inbox, suggestions := postgres.NewNotificationRepo(store), postgres.NewSuggestionRepo(store)
+	must(inbox.SavePreferences(ctx, user.ID, domain.DefaultNotificationPreferences(), clock.now))
+	must(inbox.Add(ctx, domain.Notification{ID: ids.New(), UserID: user.ID, Type: domain.NotificationGoalBehind, Message: "Tabungan Liburan tertinggal.", DedupeKey: "seed", CreatedAt: clock.now}))
+	_, err = suggestions.SyncPending(ctx, user.ID, []domain.BudgetSuggestion{{ID: ids.New(), BudgetPeriodID: draft.ID, CategoryID: category.ID, Kind: domain.SuggestionUpdate, ReasonCode: domain.ReasonSpendingAbove, AverageAmount: 10_000, CurrentAmount: 100, SuggestedAmount: 10_000}}, clock.now)
+	must(err)
+	_, err = suggestions.ReserveAICall(ctx, user.ID, clock.now, 1)
 	must(err)
 	return user
 }
