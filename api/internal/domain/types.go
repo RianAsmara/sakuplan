@@ -31,6 +31,7 @@ var (
 	ErrInactiveUser        = errors.New("user is not active")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 	ErrBudgetOverallocated = errors.New("budget allocations exceed available income")
+	ErrRateLimited         = errors.New("too many attempts, try again later")
 	ErrSameAccountTransfer = errors.New("source and destination accounts must differ")
 )
 

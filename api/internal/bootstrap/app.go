@@ -4,11 +4,13 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sakuplan/api/internal/adapters/httpapi"
 	"github.com/sakuplan/api/internal/adapters/postgres"
+	"github.com/sakuplan/api/internal/adapters/ratelimit"
 	"github.com/sakuplan/api/internal/adapters/security"
 	"github.com/sakuplan/api/internal/adapters/system"
 	"github.com/sakuplan/api/internal/application"
@@ -100,8 +102,8 @@ func newAuthService(users domain.UserRepository, sessions domain.SessionReposito
 	return application.NewAuthService(users, sessions, audits, hasher, access, refresh, uow, clock, ids, cfg.RefreshTTL)
 }
 
-func newAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) *application.AccountDeletionService {
-	return application.NewAccountDeletionService(users, sessions, data, jobs, audits, uow, clock, ids, cfg.DeletionGrace)
+func newAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, cfg config.Config) *application.AccountDeletionService {
+	return application.NewAccountDeletionService(users, sessions, data, jobs, audits, hasher, ratelimit.NewMemory(5, 15*time.Minute), uow, clock, ids, cfg.DeletionGrace)
 }
 
 func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService) httpapi.Services {

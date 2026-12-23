@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/sakuplan/api/internal/adapters/ratelimit"
 	"github.com/sakuplan/api/internal/application"
 	"github.com/sakuplan/api/internal/domain"
 	"github.com/sakuplan/api/internal/ports"
@@ -82,7 +83,7 @@ func newTestServer() (*Server, *testFixtures) {
 		Planning:        planningService,
 		Recommendations: recommendationService,
 		Reporting:       reportingService,
-		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.UOW{}, clock, ids, 720*time.Hour),
+		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),
 	}, access, ids, clock, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return server, &testFixtures{Users: users, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals}
 }

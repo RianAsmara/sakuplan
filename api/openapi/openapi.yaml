@@ -166,6 +166,7 @@ paths:
               schema: { $ref: '#/components/schemas/AccountDeletion' }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /v1/sessions:
     get:
       tags: [Sessions]
@@ -1170,9 +1171,10 @@ components:
           items: { $ref: '#/components/schemas/Goal' }
     AccountDeletionRequest:
       type: object
-      required: [confirmation]
+      required: [confirmation, password]
       properties:
         confirmation: { type: string, const: HAPUS }
+        password: { type: string, maxLength: 128, description: The current password. A wrong one returns 403. }
     AccountDeletion:
       type: object
       required: [status, scheduled_for]

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sakuplan/api/internal/adapters/postgres"
+	"github.com/sakuplan/api/internal/adapters/ratelimit"
 	"github.com/sakuplan/api/internal/adapters/security"
 	"github.com/sakuplan/api/internal/adapters/system"
 	"github.com/sakuplan/api/internal/application"
@@ -122,20 +123,21 @@ func TestPostgresAccountDeletion(t *testing.T) {
 		}
 	}
 	newService := func(audits domain.AuditRepository, at time.Time) *application.AccountDeletionService {
-		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), jobs, audits, store, fixedClock{now: at}, system.NewIDGenerator(), 720*time.Hour)
+		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), jobs, audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), store, fixedClock{now: at}, system.NewIDGenerator(), 720*time.Hour)
 	}
 	audits := postgres.NewAuditRepo(store)
+	confirmed := application.RequestDeletionInput{Confirmation: "HAPUS", Password: "strong-password"}
 
 	// A failed request leaves nothing behind.
 	errAudit := errors.New("audit unavailable")
-	if _, err := newService(failingAudits{errAudit}, now).Request(ctx, leaving.ID, "HAPUS"); !errors.Is(err, errAudit) {
+	if _, err := newService(failingAudits{errAudit}, now).Request(ctx, leaving.ID, confirmed); !errors.Is(err, errAudit) {
 		t.Fatalf("expected the audit error, got %v", err)
 	}
 	if u, err := users.GetByID(ctx, leaving.ID); err != nil || u.Status != domain.UserStatusActive {
 		t.Fatalf("expected the user to stay active, got %+v, error %v", u, err)
 	}
 
-	scheduledFor, err := newService(audits, now).Request(ctx, leaving.ID, "HAPUS")
+	scheduledFor, err := newService(audits, now).Request(ctx, leaving.ID, confirmed)
 	if err != nil {
 		t.Fatal(err)
 	}

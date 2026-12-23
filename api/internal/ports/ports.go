@@ -37,6 +37,14 @@ type RefreshTokenManager interface {
 	Hash(plain string) string
 }
 
+// AttemptLimiter guards operations that must not be guessed at. Take counts the
+// attempt before its outcome is known, so parallel requests cannot exceed the
+// limit; Reset forgets a key's attempts once one succeeds.
+type AttemptLimiter interface {
+	Take(key string, now time.Time) bool
+	Reset(key string)
+}
+
 type UnitOfWork interface {
 	WithinTransaction(context.Context, func(context.Context) error) error
 }

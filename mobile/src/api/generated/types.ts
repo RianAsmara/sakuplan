@@ -1045,6 +1045,8 @@ export interface components {
         AccountDeletionRequest: {
             /** @constant */
             confirmation: "HAPUS";
+            /** @description The current password. A wrong one returns 403. */
+            password: string;
         };
         AccountDeletion: {
             /** @constant */
@@ -1377,6 +1379,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     listSessions: {

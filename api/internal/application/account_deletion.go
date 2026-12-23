@@ -21,25 +21,36 @@ type AccountDeletionService struct {
 	data     domain.UserDataRepository
 	jobs     domain.JobRepository
 	audits   domain.AuditRepository
+	hasher   ports.PasswordHasher
+	limiter  ports.AttemptLimiter
 	uow      ports.UnitOfWork
 	clock    ports.Clock
 	ids      ports.IDGenerator
 	grace    time.Duration
 }
 
-func NewAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, grace time.Duration) *AccountDeletionService {
-	return &AccountDeletionService{users: users, sessions: sessions, data: data, jobs: jobs, audits: audits, uow: uow, clock: clock, ids: ids, grace: grace}
+func NewAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, limiter ports.AttemptLimiter, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, grace time.Duration) *AccountDeletionService {
+	return &AccountDeletionService{users: users, sessions: sessions, data: data, jobs: jobs, audits: audits, hasher: hasher, limiter: limiter, uow: uow, clock: clock, ids: ids, grace: grace}
 }
 
 type accountDeletionPayload struct {
 	UserID string `json:"user_id"`
 }
 
+type RequestDeletionInput struct {
+	Confirmation string
+	Password     string
+}
+
 // Request signs the user out everywhere and schedules the purge. It returns
-// when the purge is due.
-func (s *AccountDeletionService) Request(ctx context.Context, userID, confirmation string) (time.Time, error) {
-	if confirmation != deletionConfirmation {
+// when the purge is due. The password is required because a stolen access token
+// alone must not be enough to destroy an account.
+func (s *AccountDeletionService) Request(ctx context.Context, userID string, in RequestDeletionInput) (time.Time, error) {
+	if in.Confirmation != deletionConfirmation || in.Password == "" || len(in.Password) > 128 {
 		return time.Time{}, domain.ErrInvalidInput
+	}
+	if err := s.verifyPassword(ctx, userID, in.Password); err != nil {
+		return time.Time{}, err
 	}
 	payload, err := json.Marshal(accountDeletionPayload{UserID: userID})
 	if err != nil {
@@ -72,6 +83,29 @@ func (s *AccountDeletionService) Request(ctx context.Context, userID, confirmati
 		return time.Time{}, err
 	}
 	return scheduledFor, nil
+}
+
+func (s *AccountDeletionService) verifyPassword(ctx context.Context, userID, password string) error {
+	user, err := s.users.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user.Status != domain.UserStatusActive {
+		return domain.ErrInactiveUser
+	}
+	now := s.clock.Now()
+	limitKey := domain.JobAccountDeletion + ":" + userID
+	if !s.limiter.Take(limitKey, now) {
+		return domain.ErrRateLimited
+	}
+	if s.hasher.Verify(user.PasswordHash, password) != nil {
+		if err = s.audits.Append(ctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: "user.deletion_denied", TargetType: "user", TargetID: userID, Reason: "wrong_password", OccurredAt: now}); err != nil {
+			return err
+		}
+		return domain.ErrForbidden
+	}
+	s.limiter.Reset(limitKey)
+	return nil
 }
 
 // HandleJob purges the account named in an account_deletion job.
