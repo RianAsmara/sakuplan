@@ -1,8 +1,15 @@
 import { useMemo, useState } from 'react'
+import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ScrollView, Spinner, XStack, YStack } from 'tamagui'
 import { ApiError } from '../../../src/api/errors'
 import type { components } from '../../../src/api/client'
+import { useCurrentUser } from '../../../src/auth/useCurrentUser'
+import {
+  allocationErrorMessage,
+  allocationToSave,
+  formatAllocationInput,
+} from '../../../src/budgets/allocationEdit'
 import { computeUnallocated } from '../../../src/budgets/budgetMath'
 import { budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { riskLevelMeta } from '../../../src/budgets/riskLevel'
@@ -10,17 +17,19 @@ import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
 import { useCreateAndActivateBudget } from '../../../src/budgets/useCreateAndActivateBudget'
 import { useCreateBudgetRecommendation } from '../../../src/budgets/useCreateBudgetRecommendation'
 import { useSafeToSpend } from '../../../src/budgets/useSafeToSpend'
+import { useSetBudgetAllocation } from '../../../src/budgets/useSetBudgetAllocation'
 import { useCategories } from '../../../src/categories/useCategories'
 import { TabHeader } from '../../../src/components/AppHeader'
 import { DashedBox } from '../../../src/components/DashedBox'
+import { ErrorBanner } from '../../../src/components/ErrorBanner'
 import { PocketCard } from '../../../src/components/PocketCard'
 import { ProgressBar } from '../../../src/components/ProgressBar'
 import {
   Amount,
   Body,
-  BodyS,
   ButtonLabel,
   FieldLabel,
+  InlineAction,
   Meta,
   MetaS,
   PrimaryButton,
@@ -29,11 +38,15 @@ import {
   SectionHeading,
   SegmentButton,
   SegmentLabel,
+  compactInputStyle,
 } from '../../../src/components/primitives'
 import { RupiahInput } from '../../../src/components/RupiahInput'
+import { TextField } from '../../../src/components/TextField'
 import { endOfMonth, formatDateID, startOfMonth, toRFC3339 } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
+import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
+import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
 
 type RecommendationMode = components['schemas']['RecommendationRequest']['mode']
 
@@ -43,34 +56,38 @@ const MODE_LABELS: Record<RecommendationMode, string> = {
   flexible: 'Fleksibel',
 }
 
-function ErrorBanner({ children }: { children: React.ReactNode }) {
-  return (
-    <YStack
-      backgroundColor="$peringatanFill"
-      borderLeftWidth={3}
-      borderLeftColor="$peringatan"
-      borderRadius="$1.5"
-      paddingHorizontal="$3"
-      paddingVertical="$2.5"
-    >
-      <BodyS color="$tinta">{children}</BodyS>
-    </YStack>
-  )
-}
-
 function AllocationRow({
+  budgetId,
+  categoryId,
   name,
   allocated,
   actual,
 }: {
+  budgetId: string
+  categoryId: string
   name: string
   allocated: number
   actual: number
 }) {
+  const setAllocation = useSetBudgetAllocation()
+  // null while the row is idle; otherwise the text in the inline editor.
+  const [draft, setDraft] = useState<string | null>(null)
+
   const over = actual > allocated
   const rawPct = allocated > 0 ? (actual / allocated) * 100 : actual > 0 ? 100 : 0
   const pct = Math.round(rawPct)
   const overage = actual - allocated
+
+  function handleSave() {
+    if (draft === null || setAllocation.isPending) return
+    const amount = allocationToSave(draft, allocated)
+    if (amount === null) {
+      setDraft(null)
+      setAllocation.reset()
+      return
+    }
+    setAllocation.mutate({ budgetId, categoryId, amount }, { onSuccess: () => setDraft(null) })
+  }
 
   return (
     <YStack paddingVertical={14} borderTopWidth={1} borderTopColor="$hairline" gap="$2">
@@ -79,11 +96,56 @@ function AllocationRow({
         <Amount size={13} color={over ? '$peringatan' : '$kulit'}>{`${pct}%`}</Amount>
       </XStack>
       <ProgressBar pct={Math.min(pct, 100)} height={5} fill={over ? '$peringatan' : '$terjaga'} />
-      <Meta color={over ? '$peringatan' : '$kulit'}>
-        {over
-          ? `Melebihi anggaran ${formatRupiah(overage)}`
-          : `${formatRupiah(actual)} dari ${formatRupiah(allocated)}`}
-      </Meta>
+      <XStack justifyContent="space-between" alignItems="center" gap="$3">
+        <Meta flex={1} color={over ? '$peringatan' : '$kulit'}>
+          {over
+            ? `Melebihi anggaran ${formatRupiah(overage)}`
+            : `${formatRupiah(actual)} dari ${formatRupiah(allocated)}`}
+        </Meta>
+        {draft === null ? (
+          <InlineAction
+            fontWeight="400"
+            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Ubah alokasi ${name}`}
+            onPress={() => setDraft(formatAllocationInput(String(allocated)))}
+          >
+            Ubah
+          </InlineAction>
+        ) : null}
+      </XStack>
+      {draft === null ? null : (
+        <>
+          <XStack gap="$2" alignItems="center">
+            <TextField
+              {...compactInputStyle}
+              flex={1}
+              autoFocus
+              keyboardType="number-pad"
+              value={draft}
+              onChangeText={(text) => setDraft(formatAllocationInput(text))}
+              onSubmitEditing={handleSave}
+              accessibilityLabel={`Alokasi ${name}`}
+            />
+            <PrimaryButton
+              borderRadius={6}
+              paddingVertical={9}
+              paddingHorizontal={14}
+              hitSlop={{ top: 5, bottom: 5 }}
+              disabled={setAllocation.isPending}
+              opacity={setAllocation.isPending ? 0.5 : 1}
+              onPress={handleSave}
+            >
+              <ButtonLabel compact color="$putih">
+                {setAllocation.isPending ? 'Menyimpan...' : 'Simpan'}
+              </ButtonLabel>
+            </PrimaryButton>
+          </XStack>
+          {setAllocation.error ? (
+            <ErrorBanner>{allocationErrorMessage(setAllocation.error.status)}</ErrorBanner>
+          ) : null}
+        </>
+      )}
     </YStack>
   )
 }
@@ -250,7 +312,12 @@ function BudgetWizard() {
 }
 
 export default function BudgetsScreen() {
+  const router = useRouter()
+  const { data: user } = useCurrentUser()
+  const suggestions = useBudgetSuggestions()
+  const suggestionCount = promotedSuggestionCount(suggestions.data?.length, user?.ai_consent)
   const activeBudget = useActiveBudget()
+  const budget = activeBudget.data
   const safeToSpend = useSafeToSpend()
   const allCategories = useCategories()
   const categoriesById = useMemo(
@@ -258,10 +325,7 @@ export default function BudgetsScreen() {
     [allCategories.data],
   )
 
-  // No PATCH endpoint exists to update a single allocation on an active
-  // budget — SCREENS.md's "Ubah" inline editor is omitted until the API
-  // supports it (see docs/PROGRESS.md 2026-08-21 entry).
-  const cashFlow = useCashFlowReport(budgetPeriodRange(activeBudget.data, new Date()))
+  const cashFlow = useCashFlowReport(budgetPeriodRange(budget, new Date()))
   const actualByCategory = useMemo(
     () => new Map((cashFlow.data?.budget_vs_actual ?? []).map((line) => [line.category_id, line.actual])),
     [cashFlow.data],
@@ -269,9 +333,23 @@ export default function BudgetsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <ScrollView flex={1} backgroundColor="$kertas">
+      <ScrollView flex={1} backgroundColor="$kertas" keyboardShouldPersistTaps="handled">
         <Screen gap="$4">
-          <TabHeader title="Anggaran" />
+          <TabHeader
+            title="Anggaran"
+            action={
+              suggestionCount > 0 ? (
+                <InlineAction
+                  color="$leluasa"
+                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                  accessibilityRole="button"
+                  onPress={() => router.push('/(app)/ai-review')}
+                >
+                  {`${suggestionCount} saran AI ›`}
+                </InlineAction>
+              ) : undefined
+            }
+          />
 
           {activeBudget.isLoading ? (
             <YStack alignItems="center" paddingTop="$6">
@@ -279,23 +357,23 @@ export default function BudgetsScreen() {
             </YStack>
           ) : activeBudget.isError ? (
             <Meta color="$peringatan">Gagal memuat anggaran. Coba lagi nanti.</Meta>
-          ) : activeBudget.data ? (
+          ) : budget ? (
             <>
               <PocketCard>
                 <Meta>PERIODE ANGGARAN AKTIF</Meta>
                 <Body>
-                  {`${formatDateID(activeBudget.data.start_date)} – ${formatDateID(activeBudget.data.end_date)}`}
+                  {`${formatDateID(budget.start_date)} – ${formatDateID(budget.end_date)}`}
                 </Body>
               </PocketCard>
 
               <XStack gap="$3">
                 <PocketCard flex={1}>
                   <Meta>PEMASUKAN DIHARAPKAN</Meta>
-                  <Amount size={16}>{formatRupiah(activeBudget.data.expected_income)}</Amount>
+                  <Amount size={16}>{formatRupiah(budget.expected_income)}</Amount>
                 </PocketCard>
                 <PocketCard flex={1}>
                   <Meta>KOMITMEN TABUNGAN</Meta>
-                  <Amount size={16}>{formatRupiah(activeBudget.data.savings_commitment)}</Amount>
+                  <Amount size={16}>{formatRupiah(budget.savings_commitment)}</Amount>
                 </PocketCard>
               </XStack>
 
@@ -324,10 +402,14 @@ export default function BudgetsScreen() {
                   <YStack alignItems="center" paddingTop="$4">
                     <Spinner color="$terjaga" />
                   </YStack>
+                ) : cashFlow.isError && !cashFlow.data ? (
+                  <Meta color="$peringatan">Gagal memuat pemakaian anggaran. Coba lagi nanti.</Meta>
                 ) : (
-                  activeBudget.data.allocations.map((allocation) => (
+                  budget.allocations.map((allocation) => (
                     <AllocationRow
-                      key={allocation.id}
+                      key={allocation.category_id}
+                      budgetId={budget.id}
+                      categoryId={allocation.category_id}
                       name={categoriesById.get(allocation.category_id)?.name ?? 'Kategori'}
                       allocated={allocation.amount}
                       actual={actualByCategory.get(allocation.category_id) ?? 0}
