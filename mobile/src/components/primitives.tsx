@@ -384,6 +384,16 @@ export const ButtonLabel = styled(Text, {
   fontSize: 14,
   lineHeight: 20,
   $gtSm: { fontSize: scaleForTablet(14), lineHeight: scaleForTablet(20) },
+  variants: {
+    /** 13px, for buttons inside a card: "Tolak" / "Terapkan" / "Hapus akun". */
+    compact: {
+      true: {
+        fontSize: 13,
+        lineHeight: 18,
+        $gtSm: { fontSize: scaleForTablet(13), lineHeight: scaleForTablet(18) },
+      },
+    },
+  } as const,
 })
 
 /** Small inline text action: "Ubah", "Tandai lunas", "Lihat anggaran". */
@@ -466,9 +476,11 @@ export const SegmentButton = styled(XStack, {
 export function Toggle({
   value,
   onValueChange,
+  accessibilityLabel,
 }: {
   value: boolean
   onValueChange: (next: boolean) => void
+  accessibilityLabel?: string
 }) {
   return (
     <XStack
@@ -478,7 +490,9 @@ export function Toggle({
       padding={3}
       backgroundColor={value ? '$terjaga' : '$kulitTrack'}
       onPress={() => onValueChange(!value)}
+      hitSlop={{ top: 9, bottom: 9 }}
       accessibilityRole="switch"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value }}
     >
       <View

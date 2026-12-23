@@ -1,9 +1,9 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { clearRefreshToken } from './secureTokens'
-import { useAuthStore } from './store'
+import { endSession } from './endSession'
 
 export function useLogoutAll() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => {
       try {
@@ -13,9 +13,6 @@ export function useLogoutAll() {
         // of whether the server-side revoke succeeds.
       }
     },
-    onSettled: async () => {
-      await clearRefreshToken()
-      useAuthStore.getState().clearSession()
-    },
+    onSettled: () => endSession(queryClient),
   })
 }

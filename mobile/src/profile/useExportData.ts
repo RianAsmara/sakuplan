@@ -1,24 +1,50 @@
 import { useMutation } from '@tanstack/react-query'
-import { Share } from 'react-native'
+import { Directory } from 'expo-file-system'
 import { api } from '../api/client'
 import { ApiError, statusFromError } from '../api/errors'
 import type { components } from '../api/client'
+import { exportFileName, isPickerCancelled } from './exportFile'
 
+type Export = components['schemas']['Export']
+
+async function pickFolder(): Promise<Directory | null> {
+  try {
+    return await Directory.pickDirectoryAsync()
+  } catch (error) {
+    if (isPickerCancelled(error)) return null
+    throw error
+  }
+}
+
+/**
+ * Saves the export as a JSON file in a folder the user picks. The API returns
+ * the whole export in the response, so nothing is emailed. The folder comes
+ * first: cancelling the picker then fetches no financial data at all.
+ *
+ * Resolves to false when the user cancelled.
+ */
 export function useExportData() {
   return useMutation({
     mutationFn: async () => {
-      let data: components['schemas']['Export']
+      const folder = await pickFolder()
+      if (!folder) return false
+
+      let data: Export
       try {
-        const result = await api.post<components['schemas']['Export']>('/v1/exports')
+        const result = await api.post<Export>('/v1/exports')
         data = result.data
       } catch (error) {
         throw new ApiError('failed_to_export_data', statusFromError(error))
       }
-      await Share.share({
-        title: 'Data SakuPlan',
-        message: JSON.stringify(data, null, 2),
-      })
-      return data
+
+      const file = folder.createFile(exportFileName(new Date()), 'application/json')
+      try {
+        file.write(JSON.stringify(data, null, 2))
+      } catch (error) {
+        file.delete()
+        throw error
+      }
+      return true
     },
   })
 }
