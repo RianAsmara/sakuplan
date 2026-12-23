@@ -61,6 +61,10 @@ type MarkBillPaidInput struct {
 	BillID         string    `json:"bill_id"`
 	DueDate        time.Time `json:"due_date"`
 	IdempotencyKey string    `json:"-"`
+	// Timezone is the user's. DueDate is an instant, and the calendar day it
+	// falls on depends on the zone: midnight on the 10th in Jakarta is still
+	// the 9th in UTC. When empty, DueDate's own location is used.
+	Timezone string `json:"-"`
 }
 
 // MarkPaid records a bill occurrence as paid: creates an expense
@@ -71,6 +75,10 @@ type MarkBillPaidInput struct {
 func (s *BillService) MarkPaid(ctx context.Context, userID string, in MarkBillPaidInput) (domain.BillOccurrence, error) {
 	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
 	if in.BillID == "" || in.DueDate.IsZero() || !validIdempotencyKey(in.IdempotencyKey) {
+		return domain.BillOccurrence{}, domain.ErrInvalidInput
+	}
+	location, err := time.LoadLocation(in.Timezone)
+	if err != nil {
 		return domain.BillOccurrence{}, domain.ErrInvalidInput
 	}
 	const operation = "bill.mark_paid"
@@ -85,6 +93,11 @@ func (s *BillService) MarkPaid(ctx context.Context, userID string, in MarkBillPa
 		return s.repo.GetOccurrenceByTransactionID(ctx, userID, existing.ID)
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return domain.BillOccurrence{}, err
+	}
+
+	if in.Timezone != "" {
+		y, m, d := in.DueDate.In(location).Date()
+		in.DueDate = time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	}
 
 	var out domain.BillOccurrence

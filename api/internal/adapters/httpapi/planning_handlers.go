@@ -86,7 +86,11 @@ func (s *Server) markBillPaid(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	v, err := s.svc.Bills.MarkPaid(c, userID(c), application.MarkBillPaidInput{BillID: c.Params("id"), DueDate: req.DueDate, IdempotencyKey: c.Get("Idempotency-Key")})
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Bills.MarkPaid(c, u.ID, application.MarkBillPaidInput{BillID: c.Params("id"), DueDate: req.DueDate, IdempotencyKey: c.Get("Idempotency-Key"), Timezone: u.Timezone})
 	if err != nil {
 		return err
 	}

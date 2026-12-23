@@ -522,14 +522,43 @@ func (r *Bills) withLastPaidDueDate(b domain.RecurringBill) domain.RecurringBill
 func (r *Bills) Update(_ context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
 	return b, nil
 }
-func (r *Bills) UpcomingTotal(_ context.Context, u string, f, t time.Time) (domain.Money, error) {
-	return r.Upcoming, nil
-}
-func (r *Bills) NextDue(_ context.Context, u string, f, t time.Time) (domain.RecurringBill, time.Time, error) {
-	if r.NextErr != nil {
-		return domain.RecurringBill{}, time.Time{}, r.NextErr
+
+// UpcomingTotal and NextDue compute from Items and Occurrences like the real
+// store does. Without Items they return the canned Upcoming / Next values.
+func (r *Bills) UpcomingTotal(ctx context.Context, u string, f, t time.Time) (domain.Money, error) {
+	if len(r.Items) == 0 {
+		return r.Upcoming, nil
 	}
-	return r.Next, r.NextDate, nil
+	active, _ := r.List(ctx, u, true)
+	var total domain.Money
+	for _, b := range active {
+		if _, ok := b.NextUnpaidOccurrence(f, t, r.paidDueDates(b.ID)); ok {
+			total += b.Amount
+		}
+	}
+	return total, nil
+}
+func (r *Bills) NextDue(ctx context.Context, u string, f, t time.Time) (domain.RecurringBill, time.Time, error) {
+	if len(r.Items) == 0 {
+		return r.Next, r.NextDate, r.NextErr
+	}
+	active, _ := r.List(ctx, u, true)
+	best, bestDue, err := domain.RecurringBill{}, time.Time{}, domain.ErrNotFound
+	for _, b := range active {
+		if due, ok := b.NextUnpaidOccurrence(f, t, r.paidDueDates(b.ID)); ok && (err != nil || due.Before(bestDue)) {
+			best, bestDue, err = b, due, nil
+		}
+	}
+	return best, bestDue, err
+}
+func (r *Bills) paidDueDates(billID string) map[string]bool {
+	out := map[string]bool{}
+	for _, o := range r.Occurrences {
+		if o.BillID == billID {
+			out[o.DueDate.Format(time.DateOnly)] = true
+		}
+	}
+	return out
 }
 func (r *Bills) AddOccurrence(_ context.Context, o domain.BillOccurrence) (domain.BillOccurrence, error) {
 	for _, existing := range r.Occurrences {

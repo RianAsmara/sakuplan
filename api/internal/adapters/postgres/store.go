@@ -539,9 +539,13 @@ func (s *Store) UpcomingBillsTotal(ctx context.Context, u string, from, to time.
 	if err != nil {
 		return 0, err
 	}
+	paid, err := s.paidDueDates(ctx, u, from, to)
+	if err != nil {
+		return 0, err
+	}
 	var total domain.Money
 	for _, b := range bills {
-		if billDueInRange(b, from, to) {
+		if _, ok := b.NextUnpaidOccurrence(from, to, paid[b.ID]); ok {
 			total += b.Amount
 		}
 	}
@@ -552,11 +556,15 @@ func (s *Store) NextDueBill(ctx context.Context, u string, from, until time.Time
 	if err != nil {
 		return domain.RecurringBill{}, time.Time{}, err
 	}
+	paid, err := s.paidDueDates(ctx, u, from, until)
+	if err != nil {
+		return domain.RecurringBill{}, time.Time{}, err
+	}
 	var best domain.RecurringBill
 	var bestDue time.Time
 	found := false
 	for _, b := range bills {
-		due, ok := nextBillOccurrence(b, from, until)
+		due, ok := b.NextUnpaidOccurrence(from, until, paid[b.ID])
 		if !ok {
 			continue
 		}
@@ -569,31 +577,27 @@ func (s *Store) NextDueBill(ctx context.Context, u string, from, until time.Time
 	}
 	return best, bestDue, nil
 }
-func billDueInRange(b domain.RecurringBill, from, to time.Time) bool {
-	_, ok := nextBillOccurrence(b, from, to)
-	return ok
-}
-func nextBillOccurrence(b domain.RecurringBill, from, to time.Time) (time.Time, bool) {
-	switch b.Frequency {
-	case domain.BillWeekly:
-		if to.Before(from) {
-			return time.Time{}, false
-		}
-		return from, true
-	case domain.BillYearly, domain.BillMonthly:
-		for cursor := time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, from.Location()); !cursor.After(to); cursor = cursor.AddDate(0, 1, 0) {
-			last := time.Date(cursor.Year(), cursor.Month()+1, 0, 0, 0, 0, 0, cursor.Location()).Day()
-			d := b.DueDay
-			if d > last {
-				d = last
-			}
-			due := time.Date(cursor.Year(), cursor.Month(), d, 0, 0, 0, 0, cursor.Location())
-			if !due.Before(from) && !due.After(to) {
-				return due, true
-			}
-		}
+
+// paidDueDates returns, per bill ID, the due dates (YYYY-MM-DD) paid in range.
+func (s *Store) paidDueDates(ctx context.Context, u string, from, to time.Time) (map[string]map[string]bool, error) {
+	rows, err := s.db(ctx).Query(ctx, `SELECT bill_id,due_date FROM bill_occurrences WHERE user_id=$1 AND due_date BETWEEN $2::date AND $3::date`, u, nullableDate(from), nullableDate(to))
+	if err != nil {
+		return nil, err
 	}
-	return time.Time{}, false
+	defer rows.Close()
+	out := map[string]map[string]bool{}
+	for rows.Next() {
+		var billID string
+		var due time.Time
+		if err = rows.Scan(&billID, &due); err != nil {
+			return nil, err
+		}
+		if out[billID] == nil {
+			out[billID] = map[string]bool{}
+		}
+		out[billID][due.Format(time.DateOnly)] = true
+	}
+	return out, rows.Err()
 }
 
 // Goals
