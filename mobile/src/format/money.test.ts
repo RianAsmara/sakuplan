@@ -42,4 +42,8 @@ describe('parseRupiahInput', () => {
   it('returns 0 for a string with no digits', () => {
     expect(parseRupiahInput('abc')).toBe(0)
   })
+
+  it('ignores digits beyond what stays exact', () => {
+    expect(parseRupiahInput('99999999999999999999')).toBe(9_999_999_999_999)
+  })
 })

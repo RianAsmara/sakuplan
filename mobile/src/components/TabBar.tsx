@@ -2,15 +2,6 @@ import type { BottomTabBarProps } from 'expo-router/tabs'
 import { getTokenValue, Text, XStack, YStack } from 'tamagui'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BudgetIcon, HomeIcon, MoreIcon, ReportIcon, TransactionsIcon } from '../icons/src'
-import { DashedRule } from './DashedBox'
-
-/**
- * Custom tab bar. A stock tab bar cannot express this design, because the active
- * indicator is a 2px rule on the TOP EDGE of the tab item — and inactive items carry
- * the same 2px rule in kulit, so the bar reads as a segmented ledger line rather than
- * as a highlighted pill. That segmented line is the point. Do not replace it with a
- * background or an underline.
- */
 
 const ICONS = {
   home: HomeIcon,
@@ -32,8 +23,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets()
 
   return (
-    <YStack backgroundColor="$putih" flexShrink={0}>
-      <DashedRule color="#AEB9B2" strokeWidth={1.5} />
+    <YStack backgroundColor="$putih" flexShrink={0} borderTopWidth={1} borderTopColor="$hairline">
       <XStack paddingBottom={insets.bottom}>
         {state.routes.map((route, index) => {
           const focused = state.index === index
@@ -46,15 +36,13 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               key={route.key}
               flex={1}
               alignItems="center"
-              gap={3}
-              paddingTop={14}
-              paddingBottom={12}
-              paddingHorizontal={4}
-              borderTopWidth={2}
-              borderTopColor={color}
+              gap={4}
+              paddingTop={10}
+              paddingBottom={10}
+              paddingHorizontal={2}
               pressStyle={{ scale: 0.95 }}
               transition="quick"
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityState={focused ? { selected: true } : {}}
               onPress={() => {
                 const event = navigation.emit({
@@ -65,12 +53,14 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                 if (!focused && !event.defaultPrevented) navigation.navigate(route.name)
               }}
             >
-              {Icon ? <Icon size={18} color={getTokenValue(color, 'color')} /> : null}
+              {Icon ? <Icon size={24} color={getTokenValue(color, 'color')} /> : null}
               <Text
                 fontFamily="$body"
-                fontWeight="500"
-                fontSize={11}
-                lineHeight={16}
+                fontWeight={focused ? '700' : '500'}
+                fontSize={13}
+                lineHeight={18}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
                 color={color}
               >
                 {LABELS[key] ?? route.name}

@@ -2,26 +2,36 @@ import { createAnimations } from '@tamagui/animations-react-native'
 import { createFont, createTamagui, createTokens } from 'tamagui'
 
 const color = {
-  kertas: '#F7F8F4',
+  /** Page background. */
+  kertas: '#FFFFFF',
+  /** Second neutral: panels, progress tracks, unselected segments. */
+  lapis: '#F1F4F2',
   tinta: '#18251F',
+  /** Actions, links, selection. */
   terjaga: '#006B5E',
+  /** The safe-to-spend panel. Nothing else is filled with it. */
+  terjagaTua: '#00574D',
+  terjagaMuda: '#E2EFEC',
+  /** Secondary text on terjagaTua. */
+  terjagaTeks: '#CFE5E0',
+  /** Bar segments on terjagaTua: bills, then savings and buffer. */
+  porsiTagihan: '#8FC1B7',
+  porsiTabungan: '#4E978B',
+  /** Savings progress and AI suggestions, as a fill. Too light for text. */
   leluasa: '#D2A21B',
-  kulit: '#66736C',
-  peringatan: '#C3443D',
+  /** Text in the same role. */
+  leluasaTeks: '#7A5B00',
+  leluasaMuda: '#FBF4E0',
+  kulit: '#56635C',
+  peringatan: '#B3362F',
+  peringatanMuda: '#FBEDEC',
   white: '#FFFFFF',
   putih: '#FFFFFF',
-  hairline: '#D8DDD7',
-  garisPutus: '#AEB9B2',
-  tekan: '#EEF3EF',
-  terjagaFill: 'rgba(0,107,94,0.06)',
-  terjagaRing: 'rgba(0,107,94,0.15)',
-  peringatanFill: 'rgba(195,68,61,0.06)',
-  peringatanFillSoft: 'rgba(195,68,61,0.05)',
-  peringatanFillFaint: 'rgba(195,68,61,0.04)',
-  peringatanRule: 'rgba(195,68,61,0.12)',
-  leluasaFill: 'rgba(210,162,27,0.05)',
-  leluasaRule: 'rgba(210,162,27,0.18)',
-  kulitTrack: 'rgba(102,115,108,0.35)',
+  hairline: '#DFE4E1',
+  /** Input borders: 3:1 against the page. */
+  garis: '#87938D',
+  tekan: '#E8EDEA',
+  kulitTrack: '#87938D',
 }
 
 // Derives a lighter/darker shade of a hex color. Positive `amount` lightens
@@ -93,68 +103,20 @@ const tokens = createTokens({
   zIndex: { 0: 0, 1: 100, 2: 200, true: 0 },
 })
 
-const headingFont = createFont({
-  family: 'Fraunces_600SemiBold',
-  size: { 4: 20, 5: 22, 6: 24, true: 24 },
-  weight: { 6: '600' },
-  lineHeight: { 4: 26, 5: 28, 6: 30, true: 30 },
-  letterSpacing: { 6: 0 },
-  face: { '600': { normal: 'Fraunces_600SemiBold' } },
-})
-
+// One family for everything. All its digits have the same width, so amounts line
+// up in lists without a monospaced face.
 const bodyFont = createFont({
-  family: 'IBMPlexSans_400Regular',
-  size: { 1: 10, 2: 11, 3: 12, 4: 13, 5: 14, 6: 18, 7: 24, true: 14 },
-  weight: { 4: '400', 5: '500', 6: '600' },
-  lineHeight: { 1: 14, 2: 16, 3: 17, 4: 19, 5: 20, 6: 24, 7: 32, true: 20 },
-  letterSpacing: { 1: 0.4, 2: 0.22, true: 0 },
+  family: 'HankenGrotesk_400Regular',
+  size: { 1: 13, 2: 13, 3: 14, 4: 15, 5: 16, 6: 18, 7: 28, true: 16 },
+  weight: { 4: '400', 5: '500', 6: '600', 7: '700' },
+  lineHeight: { 1: 18, 2: 18, 3: 20, 4: 21, 5: 23, 6: 24, 7: 34, true: 23 },
+  letterSpacing: { 1: 0, true: 0 },
   face: {
-    '400': { normal: 'IBMPlexSans_400Regular' },
-    '500': { normal: 'IBMPlexSans_500Medium' },
-    '600': { normal: 'IBMPlexSans_600SemiBold' },
+    '400': { normal: 'HankenGrotesk_400Regular' },
+    '500': { normal: 'HankenGrotesk_500Medium' },
+    '600': { normal: 'HankenGrotesk_600SemiBold' },
+    '700': { normal: 'HankenGrotesk_700Bold' },
   },
-})
-
-const monoFont = createFont({
-  family: 'IBMPlexMono_500Medium',
-  // Keys 1 and 3 are outside design_handoff_sakuplan_rn's scale (which starts at 2)
-  // but are kept here at their pre-existing pixel values (14 and 20) because existing
-  // screens - not touched by this plan - still reference $mono $1 and $3. Dropping
-  // them would break those screens outright (undefined token), not just drift their
-  // spacing the way the rest of this scale change does.
-  size: {
-    1: 14,
-    2: 11,
-    3: 20,
-    4: 13,
-    5: 14,
-    6: 15,
-    7: 16,
-    8: 17,
-    9: 26,
-    10: 28,
-    11: 36,
-    12: 42,
-    true: 14,
-  },
-  weight: { 5: '500' },
-  lineHeight: {
-    1: 18,
-    2: 15,
-    3: 26,
-    4: 17,
-    5: 18,
-    6: 20,
-    7: 21,
-    8: 22,
-    9: 30,
-    10: 32,
-    11: 40,
-    12: 46,
-    true: 18,
-  },
-  letterSpacing: { 2: 0.44, true: 0 },
-  face: { '500': { normal: 'IBMPlexMono_500Medium' } },
 })
 
 const lightTheme = {
@@ -167,13 +129,11 @@ const lightTheme = {
   colorHover: tokens.color.tinta,
   colorPress: tokens.color.tinta,
   colorFocus: tokens.color.tinta,
-  placeholderColor: shade(color.kulit, 0.15),
+  placeholderColor: tokens.color.kulit,
   outlineColor: shade(color.terjaga, 0.35),
 
-  // Borders — default kulit (leather), focus shifts to the brand teal so a
-  // focused field is unmistakable without needing a color-coded label.
-  borderColor: tokens.color.kulit,
-  borderColorHover: shade(color.kulit, -0.1),
+  borderColor: tokens.color.garis,
+  borderColorHover: shade(color.garis, -0.1),
   borderColorPress: tokens.color.terjaga,
   borderColorFocus: tokens.color.terjaga,
 
@@ -202,7 +162,7 @@ export const config = createTamagui({
     medium: { type: 'timing', duration: 200 },
   }),
   defaultFont: 'body',
-  fonts: { heading: headingFont, body: bodyFont, mono: monoFont },
+  fonts: { heading: bodyFont, body: bodyFont },
   tokens,
   themes: { light: lightTheme },
   media: {

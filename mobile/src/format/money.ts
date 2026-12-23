@@ -10,8 +10,11 @@ export function formatRupiah(minorUnits: number): string {
   return `${negative ? '-' : ''}Rp${grouped}`
 }
 
+/** Digits beyond this are ignored: no real amount needs them, and larger ones lose precision. */
+const MAX_INPUT_DIGITS = 13
+
 export function parseRupiahInput(raw: string): number {
-  const digitsOnly = raw.replace(/[^0-9]/g, '')
+  const digitsOnly = raw.replace(/[^0-9]/g, '').slice(0, MAX_INPUT_DIGITS)
   if (digitsOnly === '') return 0
   return Number.parseInt(digitsOnly, 10)
 }

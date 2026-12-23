@@ -1,77 +1,47 @@
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, Spinner, YStack } from 'tamagui'
-import { isPaidForPeriod } from '../../src/bills/billPaymentStatus'
-import { currentBillPeriodDueDate } from '../../src/bills/nextBillOccurrence'
+import { YStack } from 'tamagui'
+import { BillItem } from '../../src/bills/BillItem'
+import { BillPaymentNotice } from '../../src/bills/BillPaymentNotice'
+import { billStatus } from '../../src/bills/billStatus'
 import { useBills } from '../../src/bills/useBills'
-import { useMarkBillPaid } from '../../src/bills/useMarkBillPaid'
-import { DetailHeader } from '../../src/components/AppHeader'
-import { Amount, Body, InlineAction, LedgerRow, Meta, Screen } from '../../src/components/primitives'
-import { billUrgency } from '../../src/dashboard/billUrgency'
-import { formatDateID, toRFC3339 } from '../../src/format/date'
-import { formatRupiah } from '../../src/format/money'
-import type { components } from '../../src/api/client'
-
-type Bill = components['schemas']['Bill']
-
-function BillRow({ bill, now }: { bill: Bill; now: Date }) {
-  const markPaid = useMarkBillPaid()
-  const periodDue = currentBillPeriodDueDate(bill.due_day, now)
-  const paid = isPaidForPeriod(bill, periodDue)
-  const isPending = markPaid.isPending && markPaid.variables?.billId === bill.id
-
-  const urgency = billUrgency(periodDue.toISOString(), now)
-  const label = paid ? `Lunas · ${formatDateID(periodDue.toISOString())}` : urgency.label
-  const color = paid ? '$terjaga' : urgency.color
-
-  return (
-    <LedgerRow pv={13}>
-      <YStack flex={1}>
-        <Body>{bill.name}</Body>
-        <Meta color={color}>{label}</Meta>
-      </YStack>
-      <YStack alignItems="flex-end" gap="$1.5">
-        <Amount size={15}>{formatRupiah(bill.amount)}</Amount>
-        {!paid ? (
-          <InlineAction
-            opacity={isPending ? 0.5 : 1}
-            onPress={() =>
-              markPaid.mutate({ billId: bill.id, dueDate: toRFC3339(periodDue) })
-            }
-          >
-            {isPending ? 'Menandai...' : 'Tandai lunas'}
-          </InlineAction>
-        ) : null}
-      </YStack>
-    </LedgerRow>
-  )
-}
+import { usePayBill } from '../../src/bills/usePayBill'
+import { AppScreen } from '../../src/components/AppScreen'
+import { EmptyState, ErrorState, SkeletonRows } from '../../src/components/states'
 
 export default function BillsScreen() {
   const bills = useBills()
+  const payment = usePayBill()
   const now = new Date()
+  // Inactive bills have no due date and go last.
+  const sorted = [...(bills.data ?? [])].sort((a, b) =>
+    (a.next_due_date ?? '9999').localeCompare(b.next_due_date ?? '9999'),
+  )
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <DetailHeader title="Tagihan berulang" />
-      <ScrollView flex={1} backgroundColor="$kertas">
-        <Screen>
-          {bills.isLoading ? (
-            <YStack alignItems="center" paddingTop="$6">
-              <Spinner size="large" color="$terjaga" />
-            </YStack>
-          ) : bills.isError ? (
-            <Meta color="$peringatan">Gagal memuat tagihan. Coba lagi nanti.</Meta>
-          ) : bills.data && bills.data.length > 0 ? (
-            <YStack>
-              {bills.data.map((bill) => (
-                <BillRow key={bill.id} bill={bill} now={now} />
-              ))}
-            </YStack>
-          ) : (
-            <Meta textAlign="center">Belum ada tagihan berulang</Meta>
-          )}
-        </Screen>
-      </ScrollView>
-    </SafeAreaView>
+    <AppScreen title="Tagihan berulang" gap="$3" paddingTop={8}>
+      <BillPaymentNotice payment={payment} />
+      {bills.isLoading ? (
+        <SkeletonRows />
+      ) : bills.isError && !bills.data ? (
+        <ErrorState what="tagihan" onRetry={() => void bills.refetch()} retrying={bills.isFetching} />
+      ) : sorted.length === 0 ? (
+        <EmptyState
+          title="Belum ada tagihan berulang"
+          body="Tagihan yang terdaftar disisihkan dari angka aman belanja sampai kamu membayarnya."
+        />
+      ) : (
+        <YStack>
+          {sorted.map((bill) => (
+            <BillItem
+              key={bill.id}
+              bill={bill}
+              status={billStatus(bill.next_due_date, now)}
+              paying={payment.payingId === bill.id}
+              disabled={payment.payingId !== null}
+              onPay={() => payment.pay(bill)}
+            />
+          ))}
+        </YStack>
+      )}
+    </AppScreen>
   )
 }

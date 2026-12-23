@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api/client'
 import { ApiError, statusFromError } from '../api/errors'
-import { generateIdempotencyKey } from '../api/idempotencyKey'
+import { postOnce } from '../api/postOnce'
+import { refreshFigures } from '../api/refreshFigures'
+import { toDateOnly } from '../format/date'
 import type { components } from '../api/client'
 
 type CreateTransactionRequest = components['schemas']['CreateTransactionRequest']
@@ -12,17 +13,15 @@ export function useCreateTransaction() {
   return useMutation({
     mutationFn: async (input: CreateTransactionRequest) => {
       try {
-        const { data } = await api.post<Transaction>('/v1/transactions', input, {
-          headers: { 'Idempotency-Key': generateIdempotencyKey() },
+        return await postOnce<Transaction>('/v1/transactions', input, {
+          ...input,
+          // The time differs on every press; the day is what the user chose.
+          occurred_at: input.occurred_at ? toDateOnly(new Date(input.occurred_at)) : undefined,
         })
-        return data
       } catch (error) {
         throw new ApiError('failed_to_create_transaction', statusFromError(error))
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-    },
+    onSuccess: () => refreshFigures(queryClient),
   })
 }

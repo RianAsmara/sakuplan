@@ -1,22 +1,19 @@
 import { useEffect, useState } from 'react'
-import { User } from '@tamagui/lucide-icons-2'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, Spinner, XStack, YStack } from 'tamagui'
+import { XStack, YStack } from 'tamagui'
 import { useCurrentUser } from '../../src/auth/useCurrentUser'
-import { nextBillOccurrence } from '../../src/bills/nextBillOccurrence'
-import { DetailHeader } from '../../src/components/AppHeader'
+import { nextPayday } from '../../src/profile/nextPayday'
+import { AppScreen } from '../../src/components/AppScreen'
+import { ErrorBanner } from '../../src/components/ErrorBanner'
+import { ErrorState, SkeletonRows } from '../../src/components/states'
 import {
-  Amount,
   Body,
   ButtonLabel,
   FieldLabel,
   LedgerRow,
   Meta,
   PrimaryButton,
-  Screen,
   SectionHeading,
   Toggle,
-  inputStyle,
 } from '../../src/components/primitives'
 import { RupiahInput } from '../../src/components/RupiahInput'
 import { TextField } from '../../src/components/TextField'
@@ -24,12 +21,12 @@ import { formatDateID } from '../../src/format/date'
 import { useUpdateProfile } from '../../src/profile/useUpdateProfile'
 
 export default function ProfileScreen() {
-  const { data: user, isLoading } = useCurrentUser()
+  const { data: user, isError, isFetching, refetch } = useCurrentUser()
   const updateProfile = useUpdateProfile()
 
   const [initialized, setInitialized] = useState(false)
   const [displayName, setDisplayName] = useState('')
-  const [payday, setPayday] = useState(1)
+  const [paydayText, setPaydayText] = useState('')
   const [minimumBuffer, setMinimumBuffer] = useState(0)
   const [aiConsent, setAiConsent] = useState(false)
 
@@ -39,7 +36,7 @@ export default function ProfileScreen() {
          of editable profile form state from the query result once it loads;
          not a per-render derived value. */
       setDisplayName(user.display_name)
-      setPayday(user.payday)
+      setPaydayText(String(user.payday))
       setMinimumBuffer(user.minimum_buffer)
       setAiConsent(user.ai_consent)
       setInitialized(true)
@@ -47,48 +44,45 @@ export default function ProfileScreen() {
     }
   }, [user, initialized])
 
+  const payday = Number.parseInt(paydayText, 10)
+  const paydayValid = payday >= 1 && payday <= 31
+  const canSave = displayName.trim().length > 0 && paydayValid && !updateProfile.isPending
+
   function handleSaveProfile() {
-    if (!user) return
+    if (!user || !canSave) return
     updateProfile.mutate({
       display_name: displayName.trim(),
       currency: user.currency,
       timezone: user.timezone,
-      payday: Math.min(31, Math.max(1, payday)),
+      payday,
       minimum_buffer: minimumBuffer,
       ai_consent: aiConsent,
     })
   }
 
-  const nextPaydayLong = formatDateID(nextBillOccurrence(payday, new Date()).toISOString())
+  const nextPaydayLong = paydayValid
+    ? formatDateID(nextPayday(payday, new Date()).toISOString())
+    : null
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <DetailHeader title="Profil & preferensi" />
-      <ScrollView flex={1} backgroundColor="$kertas">
-        <Screen>
-          {isLoading || !user ? (
-            <YStack alignItems="center" paddingTop="$6">
-              <Spinner size="large" color="$terjaga" />
-            </YStack>
+    <AppScreen title="Profil & preferensi">
+          {isError && !user ? (
+            <ErrorState what="profil" onRetry={() => void refetch()} retrying={isFetching} />
+          ) : !user || !initialized ? (
+            <SkeletonRows />
           ) : (
-            <YStack gap="$5">
-              {updateProfile.isSuccess ? (
-                <Meta color="$terjaga">Perubahan disimpan.</Meta>
-              ) : updateProfile.isError ? (
-                <Meta color="$peringatan">Gagal menyimpan perubahan. Coba lagi.</Meta>
-              ) : null}
+            <YStack gap="$7">
 
               <YStack gap="$3">
                 <SectionHeading>Identitas</SectionHeading>
                 <YStack gap="$2">
-                  <FieldLabel htmlFor="profile-name" icon={<User size={14} color="$kulit" />}>
-                    NAMA TAMPILAN
+                  <FieldLabel htmlFor="profile-name">
+                    Nama tampilan
                   </FieldLabel>
                   <TextField
                     id="profile-name"
                     value={displayName}
                     onChangeText={setDisplayName}
-                    {...inputStyle}
                   />
                 </YStack>
               </YStack>
@@ -96,20 +90,22 @@ export default function ProfileScreen() {
               <YStack gap="$3">
                 <SectionHeading>Gajian dan anggaran</SectionHeading>
                 <YStack gap="$2">
-                  <FieldLabel htmlFor="profile-payday">TANGGAL GAJIAN SETIAP BULAN</FieldLabel>
+                  <FieldLabel htmlFor="profile-payday">Tanggal gajian setiap bulan</FieldLabel>
                   <TextField
                     id="profile-payday"
                     keyboardType="number-pad"
-                    value={String(payday)}
-                    onChangeText={(text) => setPayday(Number.parseInt(text, 10) || 1)}
-                    {...inputStyle}
+                    value={paydayText}
+                    maxLength={2}
+                    onChangeText={(text) => setPaydayText(text.replace(/\D/g, ''))}
                   />
-                  <Meta>
-                    {`Jika tanggal ini tidak ada di suatu bulan, gajian jatuh di hari terakhir bulan itu. Gajian berikutnya: ${nextPaydayLong}.`}
+                  <Meta color={paydayValid ? '$kulit' : '$peringatan'}>
+                    {paydayValid
+                      ? `Kalau bulan itu tidak punya tanggal ini, gajian dihitung di hari terakhirnya. Gajian berikutnya: ${nextPaydayLong}.`
+                      : 'Isi tanggal 1 sampai 31.'}
                   </Meta>
                 </YStack>
                 <YStack gap="$2">
-                  <FieldLabel htmlFor="profile-buffer">BATAS AMAN MINIMUM</FieldLabel>
+                  <FieldLabel htmlFor="profile-buffer">Batas aman minimum</FieldLabel>
                   <RupiahInput id="profile-buffer" value={minimumBuffer} onChangeValue={setMinimumBuffer} />
                   <Meta>Selalu disisihkan dari perhitungan aman-belanja sebagai jaga-jaga.</Meta>
                 </YStack>
@@ -117,9 +113,6 @@ export default function ProfileScreen() {
 
               <YStack
                 gap="$3"
-                paddingBottom="$5"
-                borderBottomWidth={1}
-                borderBottomColor="$hairline"
               >
                 <SectionHeading>AI</SectionHeading>
                 <XStack justifyContent="space-between" alignItems="center" gap="$3">
@@ -130,7 +123,7 @@ export default function ProfileScreen() {
                       persetujuanmu.
                     </Meta>
                   </YStack>
-                  <Toggle value={aiConsent} onValueChange={setAiConsent} />
+                  <Toggle accessibilityLabel="Izinkan rekomendasi AI" value={aiConsent} onValueChange={setAiConsent} />
                 </XStack>
               </YStack>
 
@@ -146,23 +139,28 @@ export default function ProfileScreen() {
                 </LedgerRow>
                 <LedgerRow pv={13}>
                   <Body>Mata uang</Body>
-                  <Amount size={13}>{user.currency}</Amount>
+                  <Body>{user.currency}</Body>
                 </LedgerRow>
               </YStack>
 
+              {updateProfile.isError ? (
+                <ErrorBanner>Perubahan belum tersimpan. Coba lagi.</ErrorBanner>
+              ) : updateProfile.isSuccess ? (
+                <Body color="$terjaga" accessibilityLiveRegion="polite">
+                  Perubahan disimpan.
+                </Body>
+              ) : null}
               <PrimaryButton
-                disabled={displayName.trim().length === 0 || updateProfile.isPending}
-                opacity={displayName.trim().length === 0 ? 0.5 : 1}
+                disabled={!canSave}
+                opacity={canSave ? 1 : 0.5}
                 onPress={handleSaveProfile}
               >
                 <ButtonLabel color="$putih">
-                  {updateProfile.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  {updateProfile.isPending ? 'Menyimpan...' : 'Simpan perubahan'}
                 </ButtonLabel>
               </PrimaryButton>
             </YStack>
           )}
-        </Screen>
-      </ScrollView>
-    </SafeAreaView>
+    </AppScreen>
   )
 }

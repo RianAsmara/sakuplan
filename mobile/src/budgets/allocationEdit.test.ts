@@ -22,9 +22,8 @@ describe('allocationToSave', () => {
     expect(allocationToSave('0', 500000)).toBe(0)
   })
 
-  it('cancels on empty, unsafe or unchanged values', () => {
+  it('cancels on empty or unchanged values', () => {
     expect(allocationToSave('', 500000)).toBeNull()
-    expect(allocationToSave('99999999999999999999', 500000)).toBeNull()
     expect(allocationToSave('500.000', 500000)).toBeNull()
   })
 })

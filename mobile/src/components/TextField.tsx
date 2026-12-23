@@ -1,4 +1,5 @@
 import { Input, type InputProps } from 'tamagui'
+import { inputStyle } from './primitives'
 
 // Tamagui's default (non-`unstyled`) styled pipeline for `Input` fails to
 // paint typed text at all on this stack (react-native 0.86.2 + Fabric +
@@ -10,16 +11,9 @@ export function TextField(props: InputProps) {
   return (
     <Input
       unstyled
-      color="$color"
-      backgroundColor="$background"
-      borderColor="$borderColor"
-      borderWidth={1}
-      borderRadius="$2"
-      paddingHorizontal="$3"
-      paddingVertical="$2"
-      fontSize="$3"
-      fontFamily="$body"
-      focusStyle={{ borderColor: '$borderColorFocus' }}
+      {...inputStyle}
+      placeholderTextColor="$kulit"
+      focusStyle={{ borderColor: '$terjaga', borderWidth: 2, margin: -1 }}
       {...props}
     />
   )

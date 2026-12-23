@@ -1,70 +1,41 @@
-import { router } from 'expo-router'
+import type { ReactNode } from 'react'
 import { ArrowLeft } from '@tamagui/lucide-icons-2'
-import { XStack, YStack, View } from 'tamagui'
-import { DetailTitle, TabTitle, Meta } from './primitives'
+import { router } from 'expo-router'
+import { XStack } from 'tamagui'
+import { DetailTitle, TabTitle } from './primitives'
 
-/**
- * DetailHeader — the header for the 8 sub-screens.
- *
- * 56px bar, kertas background, 1px hairline underneath, icon-only back button.
- * There is no text label next to the arrow; that was removed deliberately.
- * The bar bleeds to the screen edges, so it must sit OUTSIDE the 20px-gutter Screen body.
- */
-export function DetailHeader({ title, onBack }: { title: string; onBack?: () => void }) {
+/** Header of the sub-screens. Bleeds to the edges, so it sits outside `Screen`. */
+export function DetailHeader({ title }: { title: string }) {
   return (
-    <XStack
-      height={56}
-      alignItems="center"
-      paddingHorizontal={16}
-      backgroundColor="$kertas"
-      borderBottomWidth={1}
-      borderBottomColor="$hairline"
-    >
+    <XStack height={56} alignItems="center" paddingHorizontal={8} backgroundColor="$kertas">
       <XStack
-        width={44}
-        height={44}
+        width={48}
+        height={48}
         alignItems="center"
         justifyContent="center"
-        flexShrink={0}
-        borderRadius={8}
+        borderRadius={24}
         pressStyle={{ backgroundColor: '$tekan' }}
-        transition="quick"
-        onPress={onBack ?? (() => router.back())}
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/home'))}
         accessibilityRole="button"
         accessibilityLabel="Kembali"
       >
-        <ArrowLeft size={21} color="$terjaga" strokeWidth={2} />
+        <ArrowLeft size={22} color="$tinta" />
       </XStack>
-      <DetailTitle flex={1} marginLeft={8}>
+      <DetailTitle flex={1} marginLeft={4} accessibilityRole="header">
         {title}
       </DetailTitle>
     </XStack>
   )
 }
 
-/**
- * TabHeader — the header for Transaksi / Anggaran / Laporan / Lainnya.
- *
- * No back button, no card, no border, no icon. Just a 24/32 SemiBold title, an optional
- * description line, and an optional compact action pinned to the right.
- * Beranda does not use this — it opens with its own brand row.
- */
-export function TabHeader({
-  title,
-  description,
-  action,
-}: {
-  title: string
-  description?: string
-  action?: React.ReactNode
-}) {
+/** Header of the tab screens other than Beranda, with an optional action. */
+export function TabHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <XStack justifyContent="space-between" alignItems="flex-start" marginBottom={22}>
-      <YStack flex={1}>
-        <TabTitle>{title}</TabTitle>
-        {description ? <Meta marginTop={5}>{description}</Meta> : null}
-      </YStack>
-      {action ? <View marginTop={6}>{action}</View> : null}
+    <XStack justifyContent="space-between" alignItems="center" minHeight={48} gap="$3">
+      <TabTitle flexShrink={1} accessibilityRole="header">
+        {title}
+      </TabTitle>
+      {action}
     </XStack>
   )
 }

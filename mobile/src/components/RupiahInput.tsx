@@ -10,7 +10,7 @@ interface RupiahInputProps extends Omit<InputProps, 'value' | 'onChangeText'> {
 export function RupiahInput({ value, onChangeValue, ...rest }: RupiahInputProps) {
   return (
     <TextField
-      keyboardType="numeric"
+      keyboardType="number-pad"
       value={value === 0 ? '' : formatRupiah(value).replace('Rp', '')}
       onChangeText={(text) => onChangeValue(parseRupiahInput(text))}
       placeholder="0"

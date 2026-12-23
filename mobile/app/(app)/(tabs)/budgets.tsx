@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'expo-router'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, Spinner, XStack, YStack } from 'tamagui'
+import { XStack, YStack } from 'tamagui'
 import { ApiError } from '../../../src/api/errors'
 import type { components } from '../../../src/api/client'
 import { useCurrentUser } from '../../../src/auth/useCurrentUser'
@@ -14,41 +13,40 @@ import { computeUnallocated } from '../../../src/budgets/budgetMath'
 import { budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { riskLevelMeta } from '../../../src/budgets/riskLevel'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
-import { useCreateAndActivateBudget } from '../../../src/budgets/useCreateAndActivateBudget'
+import { shortfallOf, useCreateAndActivateBudget } from '../../../src/budgets/useCreateAndActivateBudget'
 import { useCreateBudgetRecommendation } from '../../../src/budgets/useCreateBudgetRecommendation'
 import { useSafeToSpend } from '../../../src/budgets/useSafeToSpend'
 import { useSetBudgetAllocation } from '../../../src/budgets/useSetBudgetAllocation'
 import { useCategories } from '../../../src/categories/useCategories'
 import { TabHeader } from '../../../src/components/AppHeader'
-import { DashedBox } from '../../../src/components/DashedBox'
+import { AppScreen } from '../../../src/components/AppScreen'
 import { ErrorBanner } from '../../../src/components/ErrorBanner'
-import { PocketCard } from '../../../src/components/PocketCard'
 import { ProgressBar } from '../../../src/components/ProgressBar'
 import {
   Amount,
   Body,
   ButtonLabel,
   FieldLabel,
-  InlineAction,
   Meta,
-  MetaS,
   PrimaryButton,
-  Screen,
   SecondaryButton,
   SectionHeading,
   SegmentButton,
   SegmentLabel,
-  compactInputStyle,
 } from '../../../src/components/primitives'
+import { EmptyState, ErrorState, SkeletonRows } from '../../../src/components/states'
 import { RupiahInput } from '../../../src/components/RupiahInput'
 import { TextField } from '../../../src/components/TextField'
-import { endOfMonth, formatDateID, startOfMonth, toRFC3339 } from '../../../src/format/date'
+import { endOfMonth, formatDateID, fromDateOnly, startOfMonth, toDateOnly } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
 import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
 
 type RecommendationMode = components['schemas']['RecommendationRequest']['mode']
+
+/** Noon UTC is the same calendar day in the user's timezone. */
+const toBudgetDate = (date: Date) => `${toDateOnly(date)}T12:00:00Z`
 
 const MODE_LABELS: Record<RecommendationMode, string> = {
   conservative: 'Konservatif',
@@ -74,9 +72,7 @@ function AllocationRow({
   const [draft, setDraft] = useState<string | null>(null)
 
   const over = actual > allocated
-  const rawPct = allocated > 0 ? (actual / allocated) * 100 : actual > 0 ? 100 : 0
-  const pct = Math.round(rawPct)
-  const overage = actual - allocated
+  const pct = allocated > 0 ? (actual / allocated) * 100 : actual > 0 ? 100 : 0
 
   function handleSave() {
     if (draft === null || setAllocation.isPending) return
@@ -90,35 +86,32 @@ function AllocationRow({
   }
 
   return (
-    <YStack paddingVertical={14} borderTopWidth={1} borderTopColor="$hairline" gap="$2">
-      <XStack justifyContent="space-between" alignItems="center">
-        <Body>{name}</Body>
-        <Amount size={13} color={over ? '$peringatan' : '$kulit'}>{`${pct}%`}</Amount>
-      </XStack>
-      <ProgressBar pct={Math.min(pct, 100)} height={5} fill={over ? '$peringatan' : '$terjaga'} />
+    <YStack gap="$2" paddingVertical={14} borderTopWidth={1} borderTopColor="$hairline">
       <XStack justifyContent="space-between" alignItems="center" gap="$3">
-        <Meta flex={1} color={over ? '$peringatan' : '$kulit'}>
-          {over
-            ? `Melebihi anggaran ${formatRupiah(overage)}`
-            : `${formatRupiah(actual)} dari ${formatRupiah(allocated)}`}
-        </Meta>
+        <YStack flex={1}>
+          <Body fontWeight="500">{name}</Body>
+          <Meta>{`${formatRupiah(actual)} dari ${formatRupiah(allocated)}`}</Meta>
+        </YStack>
         {draft === null ? (
-          <InlineAction
-            fontWeight="400"
-            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-            accessibilityRole="button"
+          <SecondaryButton
+            minHeight={48}
             accessibilityLabel={`Ubah alokasi ${name}`}
             onPress={() => setDraft(formatAllocationInput(String(allocated)))}
           >
-            Ubah
-          </InlineAction>
+            <ButtonLabel color="$terjagaTua">Ubah</ButtonLabel>
+          </SecondaryButton>
         ) : null}
       </XStack>
+      <ProgressBar pct={pct} fill={over ? '$peringatan' : '$terjaga'} />
+      <Meta color={over ? '$peringatan' : '$kulit'}>
+        {over
+          ? `Lebih ${formatRupiah(actual - allocated)}`
+          : `Sisa ${formatRupiah(allocated - actual)}`}
+      </Meta>
       {draft === null ? null : (
         <>
           <XStack gap="$2" alignItems="center">
             <TextField
-              {...compactInputStyle}
               flex={1}
               autoFocus
               keyboardType="number-pad"
@@ -128,15 +121,11 @@ function AllocationRow({
               accessibilityLabel={`Alokasi ${name}`}
             />
             <PrimaryButton
-              borderRadius={6}
-              paddingVertical={9}
-              paddingHorizontal={14}
-              hitSlop={{ top: 5, bottom: 5 }}
               disabled={setAllocation.isPending}
               opacity={setAllocation.isPending ? 0.5 : 1}
               onPress={handleSave}
             >
-              <ButtonLabel compact color="$putih">
+              <ButtonLabel color="$putih">
                 {setAllocation.isPending ? 'Menyimpan...' : 'Simpan'}
               </ButtonLabel>
             </PrimaryButton>
@@ -150,27 +139,47 @@ function AllocationRow({
   )
 }
 
-function BudgetWizard() {
+function Row({ label, amount, strong }: { label: string; amount: number; strong?: boolean }) {
+  return (
+    <XStack
+      justifyContent="space-between"
+      gap="$3"
+      paddingVertical={12}
+      borderTopWidth={1}
+      borderTopColor="$hairline"
+    >
+      <Body flex={1} fontWeight={strong ? '700' : '400'}>
+        {label}
+      </Body>
+      <Amount color={amount < 0 ? '$peringatan' : '$tinta'}>{formatRupiah(amount)}</Amount>
+    </XStack>
+  )
+}
+
+function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }) {
   const [step, setStep] = useState<'basics' | 'allocate' | 'review'>('basics')
   const [expectedIncome, setExpectedIncome] = useState(0)
   const [savingsCommitment, setSavingsCommitment] = useState(0)
-  const [minimumBuffer, setMinimumBuffer] = useState(0)
+  const [minimumBuffer, setMinimumBuffer] = useState(minimumBufferDefault)
   const [mode, setMode] = useState<RecommendationMode>('balanced')
   const [allocations, setAllocations] = useState<Record<string, number>>({})
   const [usedRecommendation, setUsedRecommendation] = useState(false)
+  // A draft that was saved but not activated. Editing the figures drops it.
+  const [draftId, setDraftId] = useState<string | null>(null)
 
   const expenseCategories = useCategories('expense')
   const recommend = useCreateBudgetRecommendation()
   const createAndActivate = useCreateAndActivateBudget()
 
   const unallocated = computeUnallocated(expectedIncome, savingsCommitment, minimumBuffer, allocations)
-  const isConflict = createAndActivate.error instanceof ApiError && createAndActivate.error.status === 409
+  const shortfall = shortfallOf(createAndActivate.error)
+  const isConflict =
+    createAndActivate.error instanceof ApiError && createAndActivate.error.status === 409
 
   function handleGetRecommendation() {
     recommend.mutate(
       {
         expected_income: expectedIncome,
-        fixed_bills: 0,
         debt_payments: 0,
         minimum_buffer: minimumBuffer,
         requested_savings: savingsCommitment,
@@ -182,132 +191,179 @@ function BudgetWizard() {
           setSavingsCommitment(data.savings_commitment)
           setMinimumBuffer(data.minimum_buffer)
           setUsedRecommendation(true)
+          setStep('allocate')
         },
       },
     )
   }
 
-  function handleSubmit() {
+  function backToEdit() {
+    setDraftId(null)
+    createAndActivate.reset()
+    setStep('allocate')
+  }
+
+  function handleSubmit(acknowledgeShortfall: boolean) {
+    if (createAndActivate.isPending) return
     const now = new Date()
     createAndActivate.mutate({
-      start_date: toRFC3339(startOfMonth(now)),
-      end_date: toRFC3339(endOfMonth(now)),
-      expected_income: expectedIncome,
-      savings_commitment: savingsCommitment,
-      minimum_buffer: minimumBuffer,
-      source: usedRecommendation ? 'rule_based' : 'manual',
-      allocations,
+      input: {
+        start_date: toBudgetDate(startOfMonth(now)),
+        end_date: toBudgetDate(endOfMonth(now)),
+        expected_income: expectedIncome,
+        savings_commitment: savingsCommitment,
+        minimum_buffer: minimumBuffer,
+        source: usedRecommendation ? 'rule_based' : 'manual',
+        allocations,
+      },
+      draftId,
+      acknowledgeShortfall,
+      onDraft: setDraftId,
     })
   }
 
-  return (
-    <PocketCard elevated gap="$4">
-      <SectionHeading>Buat Anggaran Bulan Ini</SectionHeading>
-
-      {step === 'basics' ? (
-        <YStack gap="$3">
-          <YStack gap="$2">
-            <FieldLabel htmlFor="budget-income">PEMASUKAN DIHARAPKAN</FieldLabel>
-            <RupiahInput id="budget-income" value={expectedIncome} onChangeValue={setExpectedIncome} />
-          </YStack>
-          <YStack gap="$2">
-            <FieldLabel htmlFor="budget-savings">KOMITMEN TABUNGAN</FieldLabel>
-            <RupiahInput id="budget-savings" value={savingsCommitment} onChangeValue={setSavingsCommitment} />
-          </YStack>
-          <YStack gap="$2">
-            <FieldLabel htmlFor="budget-buffer">DANA DARURAT MINIMUM</FieldLabel>
-            <RupiahInput id="budget-buffer" value={minimumBuffer} onChangeValue={setMinimumBuffer} />
-          </YStack>
-          <YStack gap="$2">
-            <FieldLabel htmlFor="budget-mode">GAYA ALOKASI</FieldLabel>
-            <XStack gap="$2">
-              {(['conservative', 'balanced', 'flexible'] as RecommendationMode[]).map((option) => (
-                <SegmentButton key={option} selected={mode === option} onPress={() => setMode(option)}>
-                  <SegmentLabel selected={mode === option}>{MODE_LABELS[option]}</SegmentLabel>
-                </SegmentButton>
-              ))}
-            </XStack>
-          </YStack>
-          <SecondaryButton
-            disabled={expectedIncome <= 0 || recommend.isPending}
-            opacity={expectedIncome <= 0 ? 0.5 : 1}
+  if (step === 'basics') {
+    const ready = expectedIncome > 0
+    return (
+      <YStack gap="$5">
+        <YStack gap="$1">
+          <FieldLabel htmlFor="budget-income">Pemasukan bulan ini (Rp)</FieldLabel>
+          <RupiahInput id="budget-income" value={expectedIncome} onChangeValue={setExpectedIncome} />
+        </YStack>
+        <YStack gap="$1">
+          <FieldLabel htmlFor="budget-savings">Mau ditabung (Rp)</FieldLabel>
+          <RupiahInput
+            id="budget-savings"
+            value={savingsCommitment}
+            onChangeValue={setSavingsCommitment}
+          />
+        </YStack>
+        <YStack gap="$1">
+          <FieldLabel htmlFor="budget-buffer">Batas aman minimum (Rp)</FieldLabel>
+          <RupiahInput id="budget-buffer" value={minimumBuffer} onChangeValue={setMinimumBuffer} />
+          <Meta>Cadangan yang tidak dihitung sebagai uang belanja.</Meta>
+        </YStack>
+        <YStack gap="$2">
+          <FieldLabel htmlFor="budget-mode">Gaya alokasi</FieldLabel>
+          <XStack gap="$2">
+            {(['conservative', 'balanced', 'flexible'] as RecommendationMode[]).map((option) => (
+              <SegmentButton
+                key={option}
+                selected={mode === option}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: mode === option }}
+                onPress={() => setMode(option)}
+              >
+                <SegmentLabel selected={mode === option} numberOfLines={1} adjustsFontSizeToFit>
+                  {MODE_LABELS[option]}
+                </SegmentLabel>
+              </SegmentButton>
+            ))}
+          </XStack>
+        </YStack>
+        {recommend.isError ? (
+          <ErrorBanner>Saran belum bisa dihitung. Coba lagi, atau isi sendiri.</ErrorBanner>
+        ) : null}
+        <YStack gap="$2">
+          <PrimaryButton
+            disabled={!ready || recommend.isPending}
+            opacity={ready && !recommend.isPending ? 1 : 0.5}
             onPress={handleGetRecommendation}
           >
-            <ButtonLabel color="$tinta">
-              {recommend.isPending ? 'Menghitung...' : 'Dapatkan Saran Alokasi'}
+            <ButtonLabel color="$putih">
+              {recommend.isPending ? 'Menghitung...' : 'Hitung saran alokasi'}
             </ButtonLabel>
-          </SecondaryButton>
-          <PrimaryButton
-            disabled={expectedIncome <= 0}
-            opacity={expectedIncome <= 0 ? 0.5 : 1}
+          </PrimaryButton>
+          <SecondaryButton
+            disabled={!ready}
+            opacity={ready ? 1 : 0.5}
             onPress={() => setStep('allocate')}
           >
+            <ButtonLabel color="$terjagaTua">Isi sendiri</ButtonLabel>
+          </SecondaryButton>
+        </YStack>
+      </YStack>
+    )
+  }
+
+  if (step === 'allocate') {
+    return (
+      <YStack gap="$4">
+        {recommend.data && usedRecommendation ? (
+          <Meta>Saran sudah menyisihkan tagihan bulan ini. Ubah angkanya kalau perlu.</Meta>
+        ) : null}
+        {expenseCategories.isError && !expenseCategories.data ? (
+          <ErrorState what="kategori" onRetry={() => void expenseCategories.refetch()} />
+        ) : null}
+        {expenseCategories.data?.map((category) => (
+          <YStack key={category.id} gap="$1">
+            <FieldLabel htmlFor={`allocation-${category.id}`}>{category.name}</FieldLabel>
+            <RupiahInput
+              id={`allocation-${category.id}`}
+              value={allocations[category.id] ?? 0}
+              onChangeValue={(value) =>
+                setAllocations((previous) => ({ ...previous, [category.id]: value }))
+              }
+            />
+          </YStack>
+        ))}
+        <Row label="Belum dialokasikan" amount={unallocated} strong />
+        <XStack gap="$2">
+          <SecondaryButton flex={1} onPress={() => setStep('basics')}>
+            <ButtonLabel color="$terjagaTua">Kembali</ButtonLabel>
+          </SecondaryButton>
+          <PrimaryButton flex={1} onPress={() => setStep('review')}>
             <ButtonLabel color="$putih">Lanjut</ButtonLabel>
           </PrimaryButton>
-        </YStack>
-      ) : null}
+        </XStack>
+      </YStack>
+    )
+  }
 
-      {step === 'allocate' ? (
-        <YStack gap="$3">
-          {expenseCategories.data?.map((category) => (
-            <YStack key={category.id} gap="$2">
-              <Body>{category.name}</Body>
-              <RupiahInput
-                value={allocations[category.id] ?? 0}
-                onChangeValue={(value) => setAllocations((prev) => ({ ...prev, [category.id]: value }))}
-              />
-            </YStack>
-          ))}
-          <PocketCard tone="muted">
-            <Meta color={unallocated < 0 ? '$peringatan' : '$kulit'}>
-              {`Belum dialokasikan: ${formatRupiah(unallocated)}`}
-            </Meta>
-          </PocketCard>
-          <XStack gap="$2">
-            <SecondaryButton flex={1} onPress={() => setStep('basics')}>
-              <ButtonLabel color="$tinta">Kembali</ButtonLabel>
-            </SecondaryButton>
-            <PrimaryButton flex={1} onPress={() => setStep('review')}>
-              <ButtonLabel color="$putih">Lanjut</ButtonLabel>
-            </PrimaryButton>
-          </XStack>
-        </YStack>
+  const allocated = expectedIncome - savingsCommitment - minimumBuffer - unallocated
+  return (
+    <YStack gap="$4">
+      <YStack>
+        <Row label="Pemasukan" amount={expectedIncome} />
+        {shortfall ? <Row label="Tagihan bulan ini" amount={-shortfall.fixed_bills} /> : null}
+        <Row label="Ditabung" amount={-savingsCommitment} />
+        <Row label="Batas aman minimum" amount={-minimumBuffer} />
+        <Row label="Alokasi kategori" amount={-allocated} />
+        <Row
+          label={shortfall ? 'Kurang' : 'Belum dialokasikan'}
+          amount={shortfall ? -shortfall.shortfall : unallocated}
+          strong
+        />
+      </YStack>
+      {shortfall ? (
+        <ErrorBanner>
+          {`Rencana ini lebih besar ${formatRupiah(shortfall.shortfall)} dari pemasukanmu. Kurangi alokasinya, atau tetap aktifkan kalau memang disengaja.`}
+        </ErrorBanner>
+      ) : isConflict ? (
+        <ErrorBanner>Sudah ada anggaran aktif untuk bulan ini.</ErrorBanner>
+      ) : createAndActivate.isError ? (
+        <ErrorBanner>Anggaran belum aktif. Coba lagi.</ErrorBanner>
       ) : null}
-
-      {step === 'review' ? (
-        <YStack gap="$3">
-          <Meta>
-            {`Pemasukan ${formatRupiah(expectedIncome)} · Tabungan ${formatRupiah(savingsCommitment)} · Dana darurat ${formatRupiah(minimumBuffer)}`}
-          </Meta>
-          <Meta color={unallocated < 0 ? '$peringatan' : '$kulit'}>
-            {`Belum dialokasikan: ${formatRupiah(unallocated)}`}
-          </Meta>
-          {isConflict ? (
-            <ErrorBanner>
-              Sudah ada anggaran aktif atau draf yang tumpang tindih untuk periode ini. Muat ulang
-              layar ini.
-            </ErrorBanner>
-          ) : createAndActivate.isError ? (
-            <ErrorBanner>Gagal membuat anggaran. Coba lagi.</ErrorBanner>
-          ) : null}
-          <XStack gap="$2">
-            <SecondaryButton flex={1} onPress={() => setStep('allocate')}>
-              <ButtonLabel color="$tinta">Kembali</ButtonLabel>
-            </SecondaryButton>
-            <PrimaryButton
-              flex={1}
-              disabled={unallocated < 0 || createAndActivate.isPending}
-              opacity={unallocated < 0 ? 0.5 : 1}
-              onPress={handleSubmit}
-            >
-              <ButtonLabel color="$putih">
-                {createAndActivate.isPending ? 'Membuat...' : 'Buat & Aktifkan Anggaran'}
-              </ButtonLabel>
-            </PrimaryButton>
-          </XStack>
-        </YStack>
-      ) : null}
-    </PocketCard>
+      <YStack gap="$2">
+        <PrimaryButton
+          backgroundColor={shortfall ? '$peringatan' : '$terjaga'}
+          disabled={createAndActivate.isPending}
+          opacity={createAndActivate.isPending ? 0.5 : 1}
+          onPress={() => handleSubmit(shortfall !== null)}
+        >
+          <ButtonLabel color="$putih">
+            {createAndActivate.isPending
+              ? 'Mengaktifkan...'
+              : shortfall
+                ? 'Tetap aktifkan'
+                : 'Aktifkan anggaran'}
+          </ButtonLabel>
+        </PrimaryButton>
+        <SecondaryButton disabled={createAndActivate.isPending} onPress={backToEdit}>
+          <ButtonLabel color="$terjagaTua">Ubah alokasi</ButtonLabel>
+        </SecondaryButton>
+      </YStack>
+    </YStack>
   )
 }
 
@@ -325,110 +381,101 @@ export default function BudgetsScreen() {
     [allCategories.data],
   )
 
+  const [creating, setCreating] = useState(false)
+
   const cashFlow = useCashFlowReport(budgetPeriodRange(budget, new Date()))
   const actualByCategory = useMemo(
     () => new Map((cashFlow.data?.budget_vs_actual ?? []).map((line) => [line.category_id, line.actual])),
     [cashFlow.data],
   )
 
+  const risk = safeToSpend.data ? riskLevelMeta(safeToSpend.data.risk_level) : null
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <ScrollView flex={1} backgroundColor="$kertas" keyboardShouldPersistTaps="handled">
-        <Screen gap="$4">
-          <TabHeader
-            title="Anggaran"
-            action={
-              suggestionCount > 0 ? (
-                <InlineAction
-                  color="$leluasa"
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                  accessibilityRole="button"
-                  onPress={() => router.push('/(app)/ai-review')}
-                >
-                  {`${suggestionCount} saran AI ›`}
-                </InlineAction>
-              ) : undefined
-            }
-          />
-
-          {activeBudget.isLoading ? (
-            <YStack alignItems="center" paddingTop="$6">
-              <Spinner size="large" color="$terjaga" />
-            </YStack>
-          ) : activeBudget.isError ? (
-            <Meta color="$peringatan">Gagal memuat anggaran. Coba lagi nanti.</Meta>
-          ) : budget ? (
-            <>
-              <PocketCard>
-                <Meta>PERIODE ANGGARAN AKTIF</Meta>
-                <Body>
-                  {`${formatDateID(budget.start_date)} – ${formatDateID(budget.end_date)}`}
-                </Body>
-              </PocketCard>
-
-              <XStack gap="$3">
-                <PocketCard flex={1}>
-                  <Meta>PEMASUKAN DIHARAPKAN</Meta>
-                  <Amount size={16}>{formatRupiah(budget.expected_income)}</Amount>
-                </PocketCard>
-                <PocketCard flex={1}>
-                  <Meta>KOMITMEN TABUNGAN</Meta>
-                  <Amount size={16}>{formatRupiah(budget.savings_commitment)}</Amount>
-                </PocketCard>
+    <AppScreen gap="$6">
+      <TabHeader title="Anggaran" />
+      {budget ? (
+        <>
+          <YStack>
+            <Meta marginBottom="$2">
+              {`${formatDateID(fromDateOnly(budget.start_date).toISOString())} sampai ${formatDateID(fromDateOnly(budget.end_date).toISOString())}`}
+            </Meta>
+            <Row label="Pemasukan" amount={budget.expected_income} />
+            <Row label="Mau ditabung" amount={budget.savings_commitment} />
+            {safeToSpend.data && risk ? (
+              <XStack
+                justifyContent="space-between"
+                gap="$3"
+                paddingVertical={12}
+                borderTopWidth={1}
+                borderTopColor="$hairline"
+              >
+                <YStack flex={1}>
+                  <Body>Aman per hari</Body>
+                  <Meta color={risk.color}>{risk.label}</Meta>
+                </YStack>
+                <Amount color={safeToSpend.data.daily < 0 ? '$peringatan' : '$tinta'}>
+                  {formatRupiah(safeToSpend.data.daily)}
+                </Amount>
               </XStack>
+            ) : null}
+          </YStack>
 
-              {safeToSpend.data ? (
-                <DashedBox color="#006B5E" fill="rgba(0,107,94,0.06)" radius={12} style={{ padding: 18 }}>
-                  <YStack gap="$2">
-                    <XStack justifyContent="space-between" alignItems="center">
-                      <Meta>AMAN DIBELANJAKAN PER HARI</Meta>
-                      <MetaS color={riskLevelMeta(safeToSpend.data.risk_level).color}>
-                        {riskLevelMeta(safeToSpend.data.risk_level).label.toUpperCase()}
-                      </MetaS>
-                    </XStack>
-                    <Amount size={36} color="$terjaga">
-                      {formatRupiah(safeToSpend.data.daily)}
-                    </Amount>
-                    <Meta>
-                      {`${safeToSpend.data.days_remaining} hari lagi sampai gajian · Tagihan mendatang ${formatRupiah(safeToSpend.data.upcoming_bills)}`}
-                    </Meta>
-                  </YStack>
-                </DashedBox>
-              ) : null}
+          {suggestionCount > 0 ? (
+            <SecondaryButton
+              backgroundColor="$leluasaMuda"
+              onPress={() => router.push('/(app)/ai-review')}
+            >
+              <ButtonLabel color="$leluasaTeks">
+                {`Tinjau ${suggestionCount} rekomendasi AI`}
+              </ButtonLabel>
+            </SecondaryButton>
+          ) : null}
 
+          <YStack gap="$2">
+            <SectionHeading>Alokasi kategori</SectionHeading>
+            {cashFlow.data ? (
               <YStack>
-                <SectionHeading marginBottom="$2">Alokasi Kategori</SectionHeading>
-                {cashFlow.isLoading ? (
-                  <YStack alignItems="center" paddingTop="$4">
-                    <Spinner color="$terjaga" />
-                  </YStack>
-                ) : cashFlow.isError && !cashFlow.data ? (
-                  <Meta color="$peringatan">Gagal memuat pemakaian anggaran. Coba lagi nanti.</Meta>
-                ) : (
-                  budget.allocations.map((allocation) => (
-                    <AllocationRow
-                      key={allocation.category_id}
-                      budgetId={budget.id}
-                      categoryId={allocation.category_id}
-                      name={categoriesById.get(allocation.category_id)?.name ?? 'Kategori'}
-                      allocated={allocation.amount}
-                      actual={actualByCategory.get(allocation.category_id) ?? 0}
-                    />
-                  ))
-                )}
+                {budget.allocations.map((allocation) => (
+                  <AllocationRow
+                    key={allocation.category_id}
+                    budgetId={budget.id}
+                    categoryId={allocation.category_id}
+                    name={categoriesById.get(allocation.category_id)?.name ?? 'Kategori'}
+                    allocated={allocation.amount}
+                    actual={actualByCategory.get(allocation.category_id) ?? 0}
+                  />
+                ))}
               </YStack>
-            </>
-          ) : (
-            <>
-              <PocketCard tone="muted">
-                <Body textAlign="center">Belum ada anggaran aktif</Body>
-                <Meta textAlign="center">Buat anggaran bulan ini supaya kamu tahu batas amanmu.</Meta>
-              </PocketCard>
-              <BudgetWizard />
-            </>
-          )}
-        </Screen>
-      </ScrollView>
-    </SafeAreaView>
+            ) : cashFlow.isError ? (
+              <ErrorState
+                what="pemakaian anggaran"
+                onRetry={() => void cashFlow.refetch()}
+                retrying={cashFlow.isFetching}
+              />
+            ) : (
+              <SkeletonRows />
+            )}
+          </YStack>
+        </>
+      ) : activeBudget.isError ? (
+        <ErrorState
+          what="anggaran"
+          onRetry={() => void activeBudget.refetch()}
+          retrying={activeBudget.isFetching}
+        />
+      ) : activeBudget.isLoading ? (
+        <SkeletonRows />
+      ) : creating ? (
+        <BudgetWizard minimumBufferDefault={user?.minimum_buffer ?? 0} />
+      ) : (
+        <EmptyState
+          title="Belum ada anggaran bulan ini"
+          body="Bagi pemasukanmu ke tiap kategori, lalu lihat sisanya setiap kali kamu mencatat pengeluaran."
+          action="Buat anggaran"
+          onAction={() => setCreating(true)}
+        />
+      )}
+    </AppScreen>
   )
 }

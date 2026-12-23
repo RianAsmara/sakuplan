@@ -1,30 +1,10 @@
-import Svg, { Line, Polyline } from 'react-native-svg'
-import { View, XStack } from 'tamagui'
-import { Micro } from '../components/primitives'
+import { View, XStack, YStack } from 'tamagui'
+import { MetaS } from '../components/primitives'
+import { formatRupiah } from '../format/money'
 
-/**
- * Hand-drawn SVG line chart per SCREENS.md §4 — not a chart library, so the
- * gridlines/scale/dash pattern match the design exactly. `stroke` needs a
- * literal color (SVG, not a Tamagui token) — same sanctioned exception as
- * DashedBox.
- */
+const HEIGHT = 140
 
-const WIDTH = 380
-const VIEWBOX_HEIGHT = 130
-const RENDER_HEIGHT = 126
-const GRIDLINE_Y = [20, 70, 120]
-const TERJAGA = '#006B5E'
-const PERINGATAN = '#C3443D'
-const KERTAS = '#F7F8F4'
-
-function scaleY(value: number, maxV: number): number {
-  return VIEWBOX_HEIGHT - (value / maxV) * 110
-}
-
-function toPoints(values: number[], maxV: number): string {
-  return values.map((value, index) => `${index * (WIDTH / 5)},${scaleY(value, maxV)}`).join(' ')
-}
-
+/** Income and spending side by side for each month, on one scale from zero. */
 export function CashFlowChart({
   months,
   income,
@@ -34,28 +14,53 @@ export function CashFlowChart({
   income: number[]
   expenses: number[]
 }) {
-  const maxV = Math.max(1, ...income, ...expenses)
+  const max = Math.max(1, ...income, ...expenses)
+  const height = (value: number) => (value > 0 ? Math.max(2, (value / max) * HEIGHT) : 0)
 
   return (
-    <View>
-      <Svg viewBox={`0 0 ${WIDTH} ${VIEWBOX_HEIGHT}`} width="100%" height={RENDER_HEIGHT}>
-        {GRIDLINE_Y.map((y) => (
-          <Line key={y} x1={0} y1={y} x2={WIDTH} y2={y} stroke={KERTAS} strokeWidth={1} />
-        ))}
-        <Polyline points={toPoints(income, maxV)} stroke={TERJAGA} strokeWidth={2} fill="none" />
-        <Polyline
-          points={toPoints(expenses, maxV)}
-          stroke={PERINGATAN}
-          strokeWidth={2}
-          strokeDasharray="4 3"
-          fill="none"
-        />
-      </Svg>
-      <XStack justifyContent="space-between" marginTop="$2">
+    <YStack gap="$2">
+      <MetaS>{`Tertinggi ${formatRupiah(max)}`}</MetaS>
+      <XStack
+        height={HEIGHT}
+        alignItems="flex-end"
+        borderBottomWidth={1}
+        borderBottomColor="$garis"
+      >
         {months.map((month, index) => (
-          <Micro key={`${month}-${index}`}>{month}</Micro>
+          <XStack
+            key={`${month}-${index}`}
+            flex={1}
+            height="100%"
+            gap={2}
+            alignItems="flex-end"
+            justifyContent="center"
+            accessible
+            accessibilityLabel={`${month}: pemasukan ${formatRupiah(income[index])}, pengeluaran ${formatRupiah(expenses[index])}`}
+          >
+            <View
+              width={14}
+              height={height(income[index])}
+              backgroundColor="$terjaga"
+              borderTopLeftRadius={3}
+              borderTopRightRadius={3}
+            />
+            <View
+              width={14}
+              height={height(expenses[index])}
+              backgroundColor="$leluasa"
+              borderTopLeftRadius={3}
+              borderTopRightRadius={3}
+            />
+          </XStack>
         ))}
       </XStack>
-    </View>
+      <XStack accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {months.map((month, index) => (
+          <MetaS key={`${month}-${index}`} flex={1} textAlign="center">
+            {month}
+          </MetaS>
+        ))}
+      </XStack>
+    </YStack>
   )
 }

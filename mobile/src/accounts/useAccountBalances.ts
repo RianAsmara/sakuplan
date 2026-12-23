@@ -28,6 +28,9 @@ export function useAccountBalances(accountIds: string[]) {
   return {
     balancesById,
     isLoading: results.some((result) => result.isLoading),
+    refetch: () => {
+      for (const result of results) void result.refetch()
+    },
     isError: results.some((result) => result.isError),
   }
 }

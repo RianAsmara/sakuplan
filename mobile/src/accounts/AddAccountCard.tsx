@@ -1,10 +1,20 @@
 import { useState } from 'react'
-import { Button, Text, XStack, YStack } from 'tamagui'
-import { PocketCard } from '../components/PocketCard'
+import { XStack, YStack } from 'tamagui'
+import { ErrorBanner } from '../components/ErrorBanner'
+import {
+  Body,
+  ButtonLabel,
+  Chip,
+  ChipLabel,
+  FieldLabel,
+  Meta,
+  PrimaryButton,
+  SectionHeading,
+} from '../components/primitives'
 import { RupiahInput } from '../components/RupiahInput'
 import { TextField } from '../components/TextField'
-import { useCreateAccount } from './useCreateAccount'
 import { ACCOUNT_TYPES, accountTypeLabel } from './accountTypeLabels'
+import { useCreateAccount } from './useCreateAccount'
 import type { components } from '../api/client'
 
 type AccountType = components['schemas']['AccountType']
@@ -18,25 +28,16 @@ export function AddAccountCard() {
   const canSubmit = name.trim().length > 0 && !createAccount.isPending
 
   return (
-    <PocketCard elevated>
-      <Text fontFamily="$heading" fontSize="$4" color="$color">
-        Tambahkan Akun Pertamamu
-      </Text>
-      <Text fontFamily="$body" fontSize="$2" color="$kulit">
-        Kamu butuh minimal satu akun sebelum bisa mencatat transaksi.
-      </Text>
+    <YStack gap="$5">
+      <YStack gap="$1">
+        <SectionHeading>Tambahkan akun pertamamu</SectionHeading>
+        <Body color="$kulit">Transaksi dicatat ke sebuah akun, misalnya dompet atau rekening.</Body>
+      </YStack>
 
-      {createAccount.isError ? (
-        <Text fontFamily="$body" fontSize="$2" color="$danger">
-          Gagal menambahkan akun. Coba lagi.
-        </Text>
-      ) : null}
-
-      <YStack gap="$2">
-        <Text fontFamily="$body" fontSize="$1" color="$kulit">
-          NAMA AKUN
-        </Text>
+      <YStack gap="$1">
+        <FieldLabel htmlFor="account-name">Nama akun</FieldLabel>
         <TextField
+          id="account-name"
           value={name}
           onChangeText={setName}
           placeholder="Contoh: Dompet, BCA"
@@ -44,55 +45,48 @@ export function AddAccountCard() {
       </YStack>
 
       <YStack gap="$2">
-        <Text fontFamily="$body" fontSize="$1" color="$kulit">
-          JENIS AKUN
-        </Text>
+        <FieldLabel htmlFor="account-type">Jenis akun</FieldLabel>
         <XStack gap="$2" flexWrap="wrap">
           {ACCOUNT_TYPES.map((option) => (
-            <Button
+            <Chip
               key={option}
-              size="$3"
-              backgroundColor={type === option ? '$primary' : '$white'}
-              color={type === option ? '$primaryText' : '$color'}
-              borderWidth={1.5}
-              borderColor={type === option ? '$primary' : '$borderColor'}
+              selected={type === option}
+              hitSlop={4}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: type === option }}
               onPress={() => setType(option)}
             >
-              {accountTypeLabel(option)}
-            </Button>
+              <ChipLabel selected={type === option}>{accountTypeLabel(option)}</ChipLabel>
+            </Chip>
           ))}
         </XStack>
+        {type === 'savings' ? <Meta>Saldo tabungan tidak dihitung sebagai aman belanja.</Meta> : null}
       </YStack>
 
-      <YStack gap="$2">
-        <Text fontFamily="$body" fontSize="$1" color="$kulit">
-          SALDO AWAL
-        </Text>
-        <RupiahInput value={initialBalance} onChangeValue={setInitialBalance} />
+      <YStack gap="$1">
+        <FieldLabel htmlFor="account-balance">Saldo sekarang</FieldLabel>
+        <RupiahInput id="account-balance" value={initialBalance} onChangeValue={setInitialBalance} />
       </YStack>
 
-      <Button
-        backgroundColor="$primary"
-        color="$primaryText"
+      {createAccount.isError ? (
+        <ErrorBanner>Akun belum tersimpan. Periksa koneksimu, lalu coba lagi.</ErrorBanner>
+      ) : null}
+      <PrimaryButton
         disabled={!canSubmit}
         opacity={canSubmit ? 1 : 0.5}
+        accessibilityState={{ disabled: !canSubmit }}
         onPress={() =>
           createAccount.mutate({
             name: name.trim(),
             type,
-            // Generated CreateAccountRequest type requires currency even though
-            // the OpenAPI schema defaults it to IDR. The app is IDR-only and this
-            // field is not exposed in the UI, so we hardcode it.
             currency: 'IDR',
             initial_balance: initialBalance,
-            // Savings accounts are conventionally excluded from
-            // "safe to spend" math; every other type counts as spendable.
             spendable: type !== 'savings',
           })
         }
       >
-        {createAccount.isPending ? 'Menyimpan...' : 'Simpan Akun'}
-      </Button>
-    </PocketCard>
+        <ButtonLabel color="$putih">{createAccount.isPending ? 'Menyimpan...' : 'Simpan akun'}</ButtonLabel>
+      </PrimaryButton>
+    </YStack>
   )
 }

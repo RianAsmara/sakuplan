@@ -1,27 +1,26 @@
 import { useState } from 'react'
-import { LogOut } from '@tamagui/lucide-icons-2'
-import { KeyboardAvoidingView, Platform } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, Spinner, XStack, YStack } from 'tamagui'
+import { XStack, YStack } from 'tamagui'
 import type { components } from '../../src/api/client'
 import { DELETION_CONFIRMATION, isDeletionConfirmed } from '../../src/auth/deletionConfirmation'
 import { useLogout } from '../../src/auth/useLogout'
 import { useLogoutAll } from '../../src/auth/useLogoutAll'
 import { useRequestAccountDeletion } from '../../src/auth/useRequestAccountDeletion'
-import { DetailHeader } from '../../src/components/AppHeader'
+import { ApiError } from '../../src/api/errors'
+import { deletionErrorMessage } from '../../src/auth/deletionErrorMessage'
+import { AppScreen } from '../../src/components/AppScreen'
+import { PasswordField } from '../../src/components/PasswordField'
+import { ErrorState, SkeletonRows } from '../../src/components/states'
 import { ErrorBanner } from '../../src/components/ErrorBanner'
 import {
-  BodyS,
+  Body,
+  FieldLabel,
   ButtonLabel,
   InlineAction,
   LedgerRow,
   Meta,
-  MetaS,
   PrimaryButton,
-  Screen,
   SecondaryButton,
   SectionHeading,
-  compactInputStyle,
 } from '../../src/components/primitives'
 import { TextField } from '../../src/components/TextField'
 import { useExportData } from '../../src/profile/useExportData'
@@ -31,8 +30,6 @@ import { useRevokeSession } from '../../src/sessions/useRevokeSession'
 import { useSessions } from '../../src/sessions/useSessions'
 
 type Session = components['schemas']['Session']
-
-const HIT_SLOP = { top: 14, bottom: 14, left: 8, right: 8 }
 
 function SessionRow({
   session,
@@ -45,26 +42,25 @@ function SessionRow({
 }) {
   const deviceName = deviceNameFromUserAgent(session.user_agent)
   return (
-    <LedgerRow pv={13} gap="$3">
+    <LedgerRow pv={8} gap="$3">
       <YStack flex={1}>
-        <BodyS>{deviceName}</BodyS>
-        <MetaS marginTop="$0.5">
+        <Body>{deviceName}</Body>
+        <Meta>
           {lastActiveLabel(session.last_active_at, session.current, new Date())}
-        </MetaS>
+        </Meta>
       </YStack>
       {session.current ? null : (
         <XStack
           alignItems="center"
-          gap={5}
-          hitSlop={HIT_SLOP}
-          pressStyle={{ opacity: 0.7 }}
+          minHeight={48}
+          paddingLeft={12}
+          pressStyle={{ opacity: 0.6 }}
           opacity={revoking ? 0.5 : 1}
           disabled={revoking}
           onPress={onRevoke}
           accessibilityRole="button"
           accessibilityLabel={`Keluar dari ${deviceName}`}
         >
-          <LogOut size={13} color="$peringatan" />
           <InlineAction color="$peringatan">{revoking ? 'Keluar...' : 'Keluar'}</InlineAction>
         </XStack>
       )}
@@ -86,9 +82,7 @@ function SessionsSection() {
       {revoke.isError ? <ErrorBanner>Gagal mengeluarkan perangkat. Coba lagi.</ErrorBanner> : null}
 
       {sessions.isLoading ? (
-        <YStack alignItems="center" paddingVertical="$3">
-          <Spinner color="$terjaga" />
-        </YStack>
+        <SkeletonRows rows={2} />
       ) : sessions.data && sessions.data.length > 0 ? (
         <YStack>
           {sessions.data.map((session) => (
@@ -101,7 +95,7 @@ function SessionsSection() {
           ))}
         </YStack>
       ) : sessions.isError ? (
-        <Meta color="$peringatan">Gagal memuat sesi. Coba lagi nanti.</Meta>
+        <ErrorState what="sesi" onRetry={() => void sessions.refetch()} retrying={sessions.isFetching} />
       ) : (
         <Meta>Tidak ada sesi aktif.</Meta>
       )}
@@ -113,14 +107,14 @@ function SessionsSection() {
         opacity={logout.isPending ? 0.5 : 1}
         onPress={() => logout.mutate()}
       >
-        <ButtonLabel color="$tinta">
+        <ButtonLabel color="$terjagaTua">
           {logout.isPending ? 'Keluar...' : 'Keluar dari perangkat ini'}
         </ButtonLabel>
       </SecondaryButton>
 
       {confirmLogoutAll ? (
         <YStack gap="$2">
-          <Meta>Yakin ingin keluar dari semua perangkat?</Meta>
+          <Body>Keluar dari semua perangkat, termasuk yang ini?</Body>
           <XStack gap="$2">
             <PrimaryButton
               flex={1}
@@ -130,23 +124,21 @@ function SessionsSection() {
               onPress={() => logoutAll.mutate()}
             >
               <ButtonLabel color="$putih">
-                {logoutAll.isPending ? 'Memproses...' : 'Ya, Keluar'}
+                {logoutAll.isPending ? 'Memproses...' : 'Ya, keluar'}
               </ButtonLabel>
             </PrimaryButton>
             <SecondaryButton flex={1} onPress={() => setConfirmLogoutAll(false)}>
-              <ButtonLabel color="$tinta">Batal</ButtonLabel>
+              <ButtonLabel color="$terjagaTua">Batal</ButtonLabel>
             </SecondaryButton>
           </XStack>
         </YStack>
       ) : (
-        <InlineAction
-          color="$peringatan"
-          textDecorationLine="underline"
-          hitSlop={HIT_SLOP}
+        <SecondaryButton
+          backgroundColor="$peringatanMuda"
           onPress={() => setConfirmLogoutAll(true)}
         >
-          Keluar dari semua perangkat
-        </InlineAction>
+          <ButtonLabel color="$peringatan">Keluar dari semua perangkat</ButtonLabel>
+        </SecondaryButton>
       )}
     </YStack>
   )
@@ -156,20 +148,20 @@ function ExportSection() {
   const exportData = useExportData()
   return (
     <YStack gap="$2">
-      <SectionHeading>Data</SectionHeading>
-      <InlineAction
-        alignSelf="flex-start"
-        hitSlop={HIT_SLOP}
+      <SectionHeading>Data saya</SectionHeading>
+      <SecondaryButton
         disabled={exportData.isPending}
         opacity={exportData.isPending ? 0.5 : 1}
         onPress={() => exportData.mutate()}
       >
-        {exportData.isPending ? 'Menyiapkan ekspor...' : 'Ekspor data saya ›'}
-      </InlineAction>
+        <ButtonLabel color="$terjagaTua">
+          {exportData.isPending ? 'Menyiapkan ekspor...' : 'Ekspor data saya'}
+        </ButtonLabel>
+      </SecondaryButton>
       {exportData.data === true ? (
         <Meta>File ekspor tersimpan di folder yang kamu pilih.</Meta>
       ) : exportData.isError ? (
-        <Meta color="$peringatan">Gagal mengekspor data. Coba lagi.</Meta>
+        <ErrorBanner>Gagal mengekspor data. Coba lagi.</ErrorBanner>
       ) : (
         <Meta>Pilih folder untuk menyimpan file JSON berisi datamu.</Meta>
       )}
@@ -177,96 +169,90 @@ function ExportSection() {
   )
 }
 
-function DangerZone() {
+function DeleteAccountSection() {
   const deletion = useRequestAccountDeletion()
   const [confirming, setConfirming] = useState(false)
   const [input, setInput] = useState('')
-  const canDelete = isDeletionConfirmed(input) && !deletion.isPending
+  const [password, setPassword] = useState('')
+  const canDelete = isDeletionConfirmed(input) && password.length > 0 && !deletion.isPending
 
   return (
     <YStack gap="$3">
-      <SectionHeading color="$peringatan">Zona bahaya</SectionHeading>
-      <YStack
-        borderWidth={1.5}
-        borderColor="$peringatan"
-        backgroundColor="$peringatanFillSoft"
-        borderRadius={8}
-        padding="$4"
-        gap="$2.5"
-      >
-        {confirming ? (
-          <>
-            <Meta color="$tinta">
-              {`Ketik ${DELETION_CONFIRMATION} untuk konfirmasi. Tindakan ini tidak bisa dibatalkan.`}
-            </Meta>
+      <SectionHeading>Hapus akun</SectionHeading>
+      <Body>
+        Seluruh riwayat transaksi, anggaran, dan target tabunganmu ikut dihapus. Setelah
+        dikonfirmasi, kamu langsung keluar dan tidak bisa masuk lagi.
+      </Body>
+      {confirming ? (
+        <>
+          <YStack gap="$1">
+            <FieldLabel htmlFor="delete-confirm">{`Ketik ${DELETION_CONFIRMATION}`}</FieldLabel>
             <TextField
-              {...compactInputStyle}
-              borderColor="$peringatan"
-              focusStyle={{ borderColor: '$peringatan' }}
+              id="delete-confirm"
               value={input}
               onChangeText={setInput}
               autoCapitalize="characters"
               autoCorrect={false}
-              accessibilityLabel={`Ketik ${DELETION_CONFIRMATION} untuk konfirmasi`}
             />
-            {deletion.isError ? (
-              <ErrorBanner>Gagal menghapus akun. Akunmu belum dihapus. Coba lagi.</ErrorBanner>
-            ) : null}
-            <PrimaryButton
-              backgroundColor="$peringatan"
-              borderRadius={6}
-              paddingVertical={12}
-              disabled={!canDelete}
-              opacity={canDelete ? 1 : 0.4}
-              accessibilityState={{ disabled: !canDelete }}
+          </YStack>
+          <YStack gap="$1">
+            <FieldLabel htmlFor="delete-password">Kata sandi</FieldLabel>
+            <PasswordField
+              id="delete-password"
+              value={password}
+              onChangeText={setPassword}
+              textContentType="password"
+              autoCapitalize="none"
+            />
+          </YStack>
+          {deletion.isError ? (
+            <ErrorBanner>
+              {deletionErrorMessage(deletion.error instanceof ApiError ? deletion.error.status : 500)}
+            </ErrorBanner>
+          ) : null}
+          <XStack gap="$2">
+            <SecondaryButton
+              flex={1}
               onPress={() => {
-                if (canDelete) deletion.mutate()
+                setConfirming(false)
+                setInput('')
+                setPassword('')
+                deletion.reset()
               }}
             >
-              <ButtonLabel compact color="$putih">
-                {deletion.isPending ? 'Menghapus...' : 'Konfirmasi hapus'}
-              </ButtonLabel>
-            </PrimaryButton>
-          </>
-        ) : (
-          <>
-            <Meta color="$tinta">
-              Menghapus akun akan menghapus seluruh riwayat transaksi, anggaran, dan target
-              tabunganmu secara permanen.
-            </Meta>
+              <ButtonLabel color="$terjagaTua">Batal</ButtonLabel>
+            </SecondaryButton>
             <PrimaryButton
+              flex={1}
               backgroundColor="$peringatan"
-              borderRadius={6}
-              paddingVertical={12}
-              onPress={() => setConfirming(true)}
+              disabled={!canDelete}
+              opacity={canDelete ? 1 : 0.5}
+              accessibilityState={{ disabled: !canDelete }}
+              onPress={() => {
+                if (canDelete) deletion.mutate(password)
+              }}
             >
-              <ButtonLabel compact color="$putih">
-                Hapus akun
+              <ButtonLabel color="$putih">
+                {deletion.isPending ? 'Menghapus...' : 'Hapus akun'}
               </ButtonLabel>
             </PrimaryButton>
-          </>
-        )}
-      </YStack>
+          </XStack>
+        </>
+      ) : (
+        <SecondaryButton backgroundColor="$peringatanMuda" onPress={() => setConfirming(true)}>
+          <ButtonLabel color="$peringatan">Hapus akun</ButtonLabel>
+        </SecondaryButton>
+      )}
     </YStack>
   )
 }
 
 export default function PrivacyScreen() {
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <DetailHeader title="Privasi & keamanan" />
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView flex={1} backgroundColor="$kertas" keyboardShouldPersistTaps="handled">
-          <Screen gap="$5">
-            <SessionsSection />
-            <ExportSection />
-            <DangerZone />
-          </Screen>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    <AppScreen title="Privasi & keamanan" gap="$8" paddingTop={8}>
+      <SessionsSection />
+      <ExportSection />
+      <DeleteAccountSection />
+    </AppScreen>
   )
 }

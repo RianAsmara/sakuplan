@@ -1,17 +1,16 @@
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, Spinner, View, XStack, YStack } from 'tamagui'
-import { DetailHeader } from '../../src/components/AppHeader'
+import { View, YStack } from 'tamagui'
+import { AppScreen } from '../../src/components/AppScreen'
 import { ErrorBanner } from '../../src/components/ErrorBanner'
 import {
   Body,
-  BodyS,
-  InlineAction,
+  ButtonLabel,
   LedgerRow,
   Meta,
-  Screen,
+  SecondaryButton,
   SectionHeading,
   Toggle,
 } from '../../src/components/primitives'
+import { EmptyState, ErrorState, SkeletonRows } from '../../src/components/states'
 import { flattenNotifications, type Notification } from '../../src/notifications/notificationPages'
 import { NOTIFICATION_TYPES, notificationTypeLabel } from '../../src/notifications/preferenceLabels'
 import { useMarkNotificationRead } from '../../src/notifications/useMarkNotificationRead'
@@ -33,7 +32,6 @@ function NotificationRow({
       gap={10}
       alignItems="flex-start"
       justifyContent="flex-start"
-      opacity={read ? 0.6 : 1}
       pressStyle={{ opacity: 0.7 }}
       disabled={read}
       onPress={onPress}
@@ -41,16 +39,16 @@ function NotificationRow({
       accessibilityLabel={`${read ? 'Sudah dibaca' : 'Belum dibaca'}: ${notification.message}`}
     >
       <View
-        width={7}
-        height={7}
-        borderRadius={3.5}
-        marginTop={6}
+        width={8}
+        height={8}
+        borderRadius={4}
+        marginTop={8}
         flexShrink={0}
-        backgroundColor={read ? '$kulit' : '$peringatan'}
+        backgroundColor={read ? 'transparent' : '$terjaga'}
       />
-      <BodyS flex={1} fontWeight={read ? '400' : '500'}>
+      <Body flex={1} color={read ? '$kulit' : '$tinta'} fontWeight={read ? '400' : '600'}>
         {notification.message}
-      </BodyS>
+      </Body>
     </LedgerRow>
   )
 }
@@ -62,16 +60,25 @@ function NotificationList() {
 
   if (notifications.isLoading) {
     return (
-      <YStack alignItems="center" paddingTop="$6">
-        <Spinner size="large" color="$terjaga" />
-      </YStack>
+      <SkeletonRows />
     )
   }
   if (!notifications.data) {
-    return <Meta color="$peringatan">Gagal memuat notifikasi. Coba lagi nanti.</Meta>
+    return (
+      <ErrorState
+        what="notifikasi"
+        onRetry={() => void notifications.refetch()}
+        retrying={notifications.isFetching}
+      />
+    )
   }
   if (items.length === 0) {
-    return <Meta textAlign="center">Belum ada notifikasi.</Meta>
+    return (
+      <EmptyState
+        title="Belum ada notifikasi"
+        body="Pengingat tagihan dan peringatan anggaran akan muncul di sini."
+      />
+    )
   }
   return (
     <YStack>
@@ -88,19 +95,19 @@ function NotificationList() {
       {/* A button, not infinite scroll: the preferences sit below this list
           and must stay reachable. */}
       {notifications.hasNextPage ? (
-        <YStack alignItems="center" paddingVertical="$3" gap="$2">
+        <YStack paddingVertical="$3" gap="$2">
           {notifications.isFetchNextPageError ? (
             <Meta color="$peringatan">Gagal memuat notifikasi berikutnya.</Meta>
           ) : null}
-          <InlineAction
-            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-            accessibilityRole="button"
+          <SecondaryButton
             disabled={notifications.isFetchingNextPage}
             opacity={notifications.isFetchingNextPage ? 0.5 : 1}
             onPress={() => void notifications.fetchNextPage()}
           >
-            {notifications.isFetchingNextPage ? 'Memuat...' : 'Muat lebih banyak'}
-          </InlineAction>
+            <ButtonLabel color="$terjagaTua">
+              {notifications.isFetchingNextPage ? 'Memuat...' : 'Muat lebih banyak'}
+            </ButtonLabel>
+          </SecondaryButton>
         </YStack>
       ) : null}
     </YStack>
@@ -121,7 +128,7 @@ function PreferencesSection() {
       {values ? (
         <YStack>
           {NOTIFICATION_TYPES.map((type) => (
-            <LedgerRow key={type} pv={9} gap="$3">
+            <LedgerRow key={type} pv={14} gap="$3">
               <Body flex={1}>{notificationTypeLabel(type)}</Body>
               <Toggle
                 value={values[type]}
@@ -132,11 +139,13 @@ function PreferencesSection() {
           ))}
         </YStack>
       ) : preferences.isError ? (
-        <Meta color="$peringatan">Gagal memuat pengaturan notifikasi. Coba lagi nanti.</Meta>
+        <ErrorState
+          what="pengaturan notifikasi"
+          onRetry={() => void preferences.refetch()}
+          retrying={preferences.isFetching}
+        />
       ) : (
-        <XStack justifyContent="center" paddingVertical="$3">
-          <Spinner color="$terjaga" />
-        </XStack>
+        <SkeletonRows rows={3} />
       )}
     </YStack>
   )
@@ -144,14 +153,9 @@ function PreferencesSection() {
 
 export default function NotificationsScreen() {
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <DetailHeader title="Notifikasi" />
-      <ScrollView flex={1} backgroundColor="$kertas">
-        <Screen gap="$7">
-          <NotificationList />
-          <PreferencesSection />
-        </Screen>
-      </ScrollView>
-    </SafeAreaView>
+    <AppScreen title="Notifikasi" gap="$8" paddingTop={8}>
+      <NotificationList />
+      <PreferencesSection />
+    </AppScreen>
   )
 }

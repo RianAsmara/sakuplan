@@ -1,72 +1,59 @@
-import { LogIn, Lock, Mail } from '@tamagui/lucide-icons-2'
 import { Link } from 'expo-router'
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, XStack, YStack } from 'tamagui'
+import { getTokenValue, ScrollView, XStack, YStack } from 'tamagui'
+import { ApiError } from '../../src/api/errors'
 import { useLogin } from '../../src/auth/useLogin'
-import { GoogleIcon } from '../../src/components/GoogleIcon'
+import { ErrorBanner } from '../../src/components/ErrorBanner'
 import { PasswordField } from '../../src/components/PasswordField'
-import { PocketCard } from '../../src/components/PocketCard'
 import {
-  AuthHeading,
-  BodyS,
+  Body,
   ButtonLabel,
   FieldLabel,
   FlowScreen,
   InlineAction,
   Meta,
   PrimaryButton,
-  SecondaryButton,
+  TabTitle,
   Wordmark,
-  inputStyle,
 } from '../../src/components/primitives'
 import { TextField } from '../../src/components/TextField'
-
-// Design-only placeholder: no OAuth backend exists yet
-// (see docs/design/sakuplan-claude-design-prompt.md, "Priority: redesign
-// Login and Register now"). Intentionally a no-op until Google sign-in
-// is scoped as a real requirement.
-function handleGoogleSignIn() {}
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const login = useLogin()
 
+  const status = login.error instanceof ApiError ? login.error.status : 500
+  const errorMessage =
+    status === 429
+      ? 'Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.'
+      : status < 500
+        ? 'Email atau kata sandi salah.'
+        : 'Tidak bisa terhubung ke server. Periksa koneksimu, lalu coba lagi.'
   const canSubmit = email.trim().length > 0 && password.length > 0 && !login.isPending
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: getTokenValue('$kertas', 'color') }} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
           <FlowScreen justifyContent="center" gap="$6">
-            <YStack alignItems="center" gap="$2">
-              <Wordmark size="l">SakuPlan</Wordmark>
-              <Meta textAlign="center">
-                Kelola pengeluaran dan lihat berapa yang aman kamu belanjakan hari ini.
-              </Meta>
-            </YStack>
+            <Wordmark width="100%" maxWidth={440} alignSelf="center">SakuPlan</Wordmark>
 
-            <PocketCard elevated padding="$6" gap="$4">
-              <AuthHeading>Masuk</AuthHeading>
+            <YStack gap="$5" width="100%" maxWidth={440} alignSelf="center">
+              <YStack gap="$1">
+                <TabTitle accessibilityRole="header">Masuk</TabTitle>
+                <Body color="$kulit">Lihat berapa yang aman kamu belanjakan hari ini.</Body>
+              </YStack>
 
               {login.isError ? (
-                <YStack
-                  backgroundColor="$peringatanFill"
-                  borderLeftWidth={3}
-                  borderLeftColor="$danger"
-                  borderRadius="$1.5"
-                  paddingHorizontal="$3"
-                  paddingVertical="$2.5"
-                >
-                  <BodyS color="$tinta">Email atau kata sandi salah.</BodyS>
-                </YStack>
+                <ErrorBanner>{errorMessage}</ErrorBanner>
               ) : null}
 
-              <YStack gap="$2">
-                <FieldLabel htmlFor="login-email" icon={<Mail size={14} color="$kulit" />}>
-                  EMAIL
+              <YStack gap="$1">
+                <FieldLabel htmlFor="login-email">
+                  Email
                 </FieldLabel>
                 <TextField
                   id="login-email"
@@ -75,20 +62,18 @@ export default function LoginScreen() {
                   autoCapitalize="none"
                   keyboardType="email-address"
                   textContentType="emailAddress"
-                  {...inputStyle}
                 />
               </YStack>
 
-              <YStack gap="$2">
-                <FieldLabel htmlFor="login-password" icon={<Lock size={14} color="$kulit" />}>
-                  KATA SANDI
+              <YStack gap="$1">
+                <FieldLabel htmlFor="login-password">
+                  Kata sandi
                 </FieldLabel>
                 <PasswordField
                   id="login-password"
                   value={password}
                   onChangeText={setPassword}
                   textContentType="password"
-                  {...inputStyle}
                 />
               </YStack>
 
@@ -99,33 +84,18 @@ export default function LoginScreen() {
                 accessibilityState={{ disabled: !canSubmit }}
                 onPress={() => login.mutate({ email, password })}
               >
-                <LogIn size={16} color="$primaryText" />
-                <ButtonLabel color="$primaryText">
+                <ButtonLabel color="$putih">
                   {login.isPending ? 'Memuat...' : 'Masuk'}
                 </ButtonLabel>
               </PrimaryButton>
 
-              <XStack alignItems="center" gap="$3">
-                <YStack flex={1} height={1} backgroundColor="$kertas" />
-                <Meta>atau</Meta>
-                <YStack flex={1} height={1} backgroundColor="$kertas" />
-              </XStack>
-
-              <YStack gap="$2">
-                <SecondaryButton onPress={handleGoogleSignIn}>
-                  <GoogleIcon size={18} />
-                  <ButtonLabel color="$tinta">Masuk dengan Google</ButtonLabel>
-                </SecondaryButton>
-                <Meta textAlign="center">Pratinjau desain — integrasi belum tersedia.</Meta>
-              </YStack>
-
               <XStack justifyContent="center" gap="$2">
                 <Meta>Belum punya akun?</Meta>
                 <Link href="/(auth)/register">
-                  <InlineAction>Daftar</InlineAction>
+                  <InlineAction hitSlop={14}>Daftar</InlineAction>
                 </Link>
               </XStack>
-            </PocketCard>
+            </YStack>
           </FlowScreen>
         </ScrollView>
       </KeyboardAvoidingView>

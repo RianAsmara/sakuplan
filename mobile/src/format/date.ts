@@ -63,3 +63,15 @@ export function toDateOnly(date: Date): string {
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
 }
+
+/** Reads a calendar date (YYYY-MM-DD) as local midnight. `new Date` reads it as UTC. */
+export function fromDateOnly(value: string): Date {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
+/** Whole calendar days from `from` to `to`; negative when `to` is earlier. */
+export function daysBetween(from: Date, to: Date): number {
+  const utcDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+  return (utcDay(to) - utcDay(from)) / 86_400_000
+}

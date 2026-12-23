@@ -11,8 +11,8 @@ type AccountDeletion = components['schemas']['AccountDeletion']
 export function useRequestAccountDeletion() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () => {
-      const body: AccountDeletionRequest = { confirmation: DELETION_CONFIRMATION }
+    mutationFn: async (password: string) => {
+      const body: AccountDeletionRequest = { confirmation: DELETION_CONFIRMATION, password }
       try {
         const { data } = await api.post<AccountDeletion>('/v1/me/deletion', body)
         return data

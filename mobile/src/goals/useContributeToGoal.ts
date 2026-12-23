@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api/client'
 import { ApiError, statusFromError } from '../api/errors'
-import { generateIdempotencyKey } from '../api/idempotencyKey'
+import { postOnce } from '../api/postOnce'
+import { refreshFigures } from '../api/refreshFigures'
 import type { components } from '../api/client'
 
 type GoalContribution = components['schemas']['GoalContribution']
@@ -19,19 +19,14 @@ export function useContributeToGoal() {
       amount: number
     }) => {
       try {
-        const { data } = await api.post<GoalContribution>(
-          `/v1/goals/${goalId}/contributions`,
-          { account_id: accountId, amount },
-          { headers: { 'Idempotency-Key': generateIdempotencyKey() } },
-        )
-        return data
+        return await postOnce<GoalContribution>(`/v1/goals/${goalId}/contributions`, {
+          account_id: accountId,
+          amount,
+        })
       } catch (error) {
         throw new ApiError('failed_to_contribute_to_goal', statusFromError(error))
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['goals'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-    },
+    onSuccess: () => refreshFigures(queryClient),
   })
 }

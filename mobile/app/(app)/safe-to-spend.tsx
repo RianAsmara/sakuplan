@@ -1,104 +1,94 @@
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, Spinner, XStack, YStack } from 'tamagui'
+import { XStack, YStack } from 'tamagui'
 import { useSafeToSpend } from '../../src/budgets/useSafeToSpend'
-import { DetailHeader } from '../../src/components/AppHeader'
-import { DashedBox, DashedRule } from '../../src/components/DashedBox'
-import { PocketCard } from '../../src/components/PocketCard'
-import { Amount, Body, Meta, Screen } from '../../src/components/primitives'
+import { AppScreen } from '../../src/components/AppScreen'
+import { Amount, Body, Meta } from '../../src/components/primitives'
+import { ErrorState, SkeletonRows } from '../../src/components/states'
 import { formatRupiah } from '../../src/format/money'
 
-const TEKAN = '#EEF3EF'
-
-function BreakdownRow({
-  label,
-  amount,
-  tone,
-  emphasis,
-  showRule,
-}: {
-  label: string
-  amount: string
-  tone: 'tinta' | 'peringatan' | 'terjaga'
-  emphasis?: boolean
-  showRule?: boolean
-}) {
-  const color = tone === 'peringatan' ? '$peringatan' : tone === 'terjaga' ? '$terjaga' : '$tinta'
+function Line({ label, detail, amount }: { label: string; detail?: string; amount: string }) {
   return (
-    <YStack>
-      <XStack justifyContent="space-between" paddingVertical={emphasis ? 10 : 8}>
-        <Body color={color} fontWeight={emphasis ? '500' : '400'}>
-          {label}
-        </Body>
-        <Amount size={14} color={color}>
-          {amount}
-        </Amount>
-      </XStack>
-      {showRule ? <DashedRule color={TEKAN} /> : null}
-    </YStack>
+    <XStack
+      justifyContent="space-between"
+      gap="$3"
+      paddingVertical={14}
+      borderTopWidth={1}
+      borderTopColor="$hairline"
+    >
+      <YStack flex={1}>
+        <Body>{label}</Body>
+        {detail ? <Meta>{detail}</Meta> : null}
+      </YStack>
+      <Amount>{amount}</Amount>
+    </XStack>
   )
 }
 
 export default function SafeToSpendScreen() {
   const safeToSpend = useSafeToSpend()
+  const data = safeToSpend.data
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F7F8F4' }} edges={['top']}>
-      <DetailHeader title="Rincian aman belanja" />
-      <ScrollView flex={1} backgroundColor="$kertas">
-        <Screen>
-          {safeToSpend.isLoading ? (
-            <YStack alignItems="center" paddingTop="$6">
-              <Spinner size="large" color="$terjaga" />
-            </YStack>
-          ) : safeToSpend.isError || !safeToSpend.data ? (
-            <Meta color="$peringatan">Gagal memuat rincian. Coba lagi nanti.</Meta>
-          ) : (
-            <>
-              <DashedBox color="#006B5E" fill="rgba(0,107,94,0.06)" radius={8} style={{ padding: 18 }}>
-                <Meta>AMAN DIBELANJAKAN HARI INI</Meta>
-                <Amount size={36} color="$terjaga">
-                  {formatRupiah(safeToSpend.data.daily)}
-                </Amount>
-                <Meta>
-                  {`${formatRupiah(safeToSpend.data.until_payday)} ÷ ${safeToSpend.data.days_remaining} hari sampai gajian`}
-                </Meta>
-              </DashedBox>
-
-              <Meta marginTop="$5" marginBottom="$2">
-                RINCIAN PERHITUNGAN
+    <AppScreen title="Rincian aman belanja" gap="$5">
+      {data ? (
+        <>
+          <YStack>
+            <Meta>{data.until_payday < 0 ? 'Kurang sampai gajian' : 'Aman dibelanjakan hari ini'}</Meta>
+            <Amount size="xl" color={data.until_payday < 0 ? '$peringatan' : '$terjaga'}>
+              {formatRupiah(data.until_payday < 0 ? -data.until_payday : data.daily)}
+            </Amount>
+            {data.until_payday < 0 ? null : (
+              <Meta marginTop={2}>
+                {`${formatRupiah(data.until_payday)} dibagi ${data.days_remaining} hari, termasuk hari ini dan hari gajian.`}
               </Meta>
-              <PocketCard gap="$0">
-                <BreakdownRow
-                  label="Saldo cair (tunai, bank, e-wallet)"
-                  amount={formatRupiah(safeToSpend.data.liquid_balance)}
-                  tone="tinta"
-                  showRule
-                />
-                <BreakdownRow
-                  label="− Tagihan belum lunas"
-                  amount={formatRupiah(safeToSpend.data.upcoming_bills)}
-                  tone="peringatan"
-                  showRule
-                />
-                <BreakdownRow
-                  label="− Sisa anggaran bulan ini"
-                  amount={formatRupiah(
-                    safeToSpend.data.remaining_savings_commitment + safeToSpend.data.minimum_buffer,
-                  )}
-                  tone="peringatan"
-                  showRule
-                />
-                <BreakdownRow
-                  label="= Aman sampai gajian"
-                  amount={formatRupiah(safeToSpend.data.until_payday)}
-                  tone="terjaga"
-                  emphasis
-                />
-              </PocketCard>
-            </>
-          )}
-        </Screen>
-      </ScrollView>
-    </SafeAreaView>
+            )}
+          </YStack>
+
+          <YStack>
+            <Line
+              label="Saldo tersedia"
+              detail="Tunai, bank, dan e-wallet"
+              amount={formatRupiah(data.liquid_balance)}
+            />
+            <Line
+              label="Tagihan belum dibayar"
+              detail="Yang terlambat dan yang jatuh tempo sampai gajian"
+              amount={formatRupiah(-data.upcoming_bills)}
+            />
+            <Line
+              label="Sisa komitmen tabungan"
+              detail="Berkurang saat kamu mengisi target tabungan"
+              amount={formatRupiah(-data.remaining_savings_commitment)}
+            />
+            <Line
+              label="Batas aman minimum"
+              detail="Cadangan yang kamu atur di profil"
+              amount={formatRupiah(-data.minimum_buffer)}
+            />
+            <XStack
+              justifyContent="space-between"
+              gap="$3"
+              paddingVertical={14}
+              borderTopWidth={2}
+              borderTopColor="$tinta"
+            >
+              <Body flex={1} fontWeight="700">
+                Aman sampai gajian
+              </Body>
+              <Amount size="l" color={data.until_payday < 0 ? '$peringatan' : '$terjaga'}>
+                {formatRupiah(data.until_payday)}
+              </Amount>
+            </XStack>
+          </YStack>
+        </>
+      ) : safeToSpend.isError ? (
+        <ErrorState
+          what="rincian"
+          onRetry={() => void safeToSpend.refetch()}
+          retrying={safeToSpend.isFetching}
+        />
+      ) : (
+        <SkeletonRows rows={5} />
+      )}
+    </AppScreen>
   )
 }
