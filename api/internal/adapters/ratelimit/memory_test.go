@@ -5,7 +5,23 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 )
+
+// Fiber hands out strings that point into a buffer it reuses for the next
+// request. A key must survive that.
+func TestMemoryKeepsItsOwnCopyOfAKey(t *testing.T) {
+	m := NewMemory(1, time.Minute)
+	buffer := []byte("10.0.0.1")
+	m.Take(unsafe.String(&buffer[0], len(buffer)), time.Time{})
+	copy(buffer, "10.0.0.2")
+	if m.Take("10.0.0.1", time.Time{}) {
+		t.Error("the first address got a second attempt")
+	}
+	if !m.Take("10.0.0.2", time.Time{}) {
+		t.Error("the second address was refused its first attempt")
+	}
+}
 
 func TestMemoryLimitsPerKeyInASlidingWindow(t *testing.T) {
 	start := time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)

@@ -33,7 +33,7 @@ func (s *Server) register(c fiber.Ctx) error {
 	pair, err := s.svc.Auth.Register(c, application.RegisterInput{
 		Email: req.Email, Password: req.Password, DisplayName: req.DisplayName,
 		AcceptedTermsVersion: req.AcceptedTermsVersion, AcceptedPrivacyVersion: req.AcceptedPrivacyVersion,
-		UserAgent: c.Get("User-Agent"), IPAddress: c.IP(),
+		UserAgent: c.Get("User-Agent"), IPAddress: s.clientIP(c),
 	})
 	if err != nil {
 		return err
@@ -46,7 +46,7 @@ func (s *Server) login(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	pair, err := s.svc.Auth.Login(c, application.LoginInput{Email: req.Email, Password: req.Password, UserAgent: c.Get("User-Agent"), IPAddress: c.IP()})
+	pair, err := s.svc.Auth.Login(c, application.LoginInput{Email: req.Email, Password: req.Password, UserAgent: c.Get("User-Agent"), IPAddress: s.clientIP(c)})
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func (s *Server) refresh(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil || strings.TrimSpace(req.RefreshToken) == "" {
 		return domain.ErrInvalidInput
 	}
-	pair, err := s.svc.Auth.Refresh(c, req.RefreshToken, c.Get("User-Agent"), c.IP())
+	pair, err := s.svc.Auth.Refresh(c, req.RefreshToken, c.Get("User-Agent"), s.clientIP(c))
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -94,10 +95,11 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 		return TokenPair{}, domain.ErrInvalidCredentials
 	}
 	now := s.clock.Now()
-	limitKey := "login:" + in.Email + ":" + in.IPAddress
+	address := addressKey(in.IPAddress)
+	limitKey := "login:" + in.Email + ":" + address
 	// A success does not reset the address: with one account of their own, anybody
 	// could then keep guessing at the others.
-	if !s.addresses.Take(in.IPAddress, now) || !s.limiter.Take(limitKey, now) {
+	if !s.addresses.Take(address, now) || !s.limiter.Take(limitKey, now) {
 		return TokenPair{}, domain.ErrRateLimited
 	}
 	user, err := s.users.GetByEmail(ctx, in.Email)
@@ -121,6 +123,20 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 	s.limiter.Reset(limitKey)
 	_ = s.audit(ctx, user.ID, "session.login", "user", user.ID, now)
 	return pair, nil
+}
+
+// addressKey is what limits count an address under. One IPv6 customer gets a
+// whole /64 to choose addresses from, so that counts as one.
+func addressKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }
 
 // denyLogin records a failed login. The event never holds the email or password.

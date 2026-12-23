@@ -26,7 +26,7 @@ type Config struct {
 	AIBaseURL       string
 	AIAPIKey        string
 	AIModel         string
-	TrustedProxies  []string
+	TrustedProxies  []netip.Prefix
 	ProxyHeader     string
 }
 
@@ -90,21 +90,22 @@ func validAIBaseURL(raw, environment string) bool {
 
 // proxyList reads comma-separated addresses and CIDR ranges. A mistake fails the
 // start, because it would otherwise silently change whose address is believed.
-func proxyList(key string) ([]string, error) {
-	var out []string
+func proxyList(key string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
 	for item := range strings.SplitSeq(os.Getenv(key), ",") {
 		if item = strings.TrimSpace(item); item == "" {
 			continue
 		}
 		if addr, err := netip.ParseAddr(item); err == nil {
-			out = append(out, addr.Unmap().String())
+			addr = addr.Unmap()
+			out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
 			continue
 		}
 		prefix, err := netip.ParsePrefix(item)
-		if err != nil || prefix.Bits() == 0 {
+		if err != nil || prefix.Bits() == 0 || prefix.Addr().Is4In6() {
 			return nil, fmt.Errorf("%s: %q is not an address or a limited CIDR range", key, item)
 		}
-		out = append(out, prefix.Masked().String())
+		out = append(out, prefix.Masked())
 	}
 	return out, nil
 }

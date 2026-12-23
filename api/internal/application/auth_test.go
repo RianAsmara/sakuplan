@@ -119,6 +119,50 @@ func TestLoginLimitsAnAddressAcrossEmails(t *testing.T) {
 	}
 }
 
+// Different spellings of an address, and the addresses one IPv6 customer can pick
+// from, share a budget.
+func TestLoginLimitNormalizesAddresses(t *testing.T) {
+	cases := []struct {
+		name, first, second string
+		shared              bool
+	}{
+		{"mapped IPv4", "10.0.0.1", "::ffff:10.0.0.1", true},
+		{"mapped IPv4 in hexadecimal", "10.0.0.1", "::FFFF:0a00:0001", true},
+		{"spelling of IPv6", "2001:db8::1", "2001:0DB8:0:0::1", true},
+		{"the same IPv6 /64", "2001:db8:0:1::1", "2001:db8:0:1:ffff:ffff:ffff:ffff", true},
+		{"the next IPv6 /64", "2001:db8:0:1::1", "2001:db8:0:2::1", false},
+		{"IPv6 with a zone", "fe80::1%eth0", "fe80::1%eth1", true},
+		{"another IPv4 address", "10.0.0.1", "10.0.0.2", false},
+		{"another mapped IPv4 address", "::ffff:10.0.0.1", "::ffff:10.0.0.2", false},
+	}
+	for _, tt := range cases {
+		// With one email the limit of 5 is hit first, with many the limit of 20.
+		for _, attempts := range []int{5, 20} {
+			t.Run(fmt.Sprintf("%s, %d attempts", tt.name, attempts), func(t *testing.T) {
+				svc, _, _, _ := loginFixture()
+				login := func(email, ip string) error {
+					_, err := svc.Login(context.Background(), application.LoginInput{Email: email, Password: "wrong", IPAddress: ip})
+					return err
+				}
+				email := func(i int) string {
+					if attempts == 5 {
+						return "rian@example.com"
+					}
+					return fmt.Sprintf("guess%d@example.com", i)
+				}
+				for i := range attempts {
+					if err := login(email(i), tt.first); !errors.Is(err, domain.ErrInvalidCredentials) {
+						t.Fatalf("attempt %d: %v", i+1, err)
+					}
+				}
+				if err := login(email(attempts), tt.second); errors.Is(err, domain.ErrRateLimited) != tt.shared {
+					t.Errorf("got %v, want a shared limit: %v", err, tt.shared)
+				}
+			})
+		}
+	}
+}
+
 // countingHasher is the real hasher, with small parameters, and a record of the
 // hashes it was asked to verify.
 type countingHasher struct {

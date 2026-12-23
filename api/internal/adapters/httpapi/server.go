@@ -45,31 +45,18 @@ type Server struct {
 	ids       ports.IDGenerator
 	clock     ports.Clock
 	readiness ports.HealthChecker
+	proxies   ProxyConfig
 	logger    *slog.Logger
-}
-
-// ProxyConfig names the reverse proxies in front of the API. Header is only read
-// from requests these peers send; without any, the peer is the client.
-type ProxyConfig struct {
-	Trusted []string // addresses or CIDR ranges
-	Header  string   // where they write the client address
 }
 
 func NewServer(svc Services, access ports.AccessTokenManager, ids ports.IDGenerator, clock ports.Clock, readiness ports.HealthChecker, proxies ProxyConfig, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	s := &Server{svc: svc, access: access, ids: ids, clock: clock, readiness: readiness, logger: logger}
+	s := &Server{svc: svc, access: access, ids: ids, clock: clock, readiness: readiness, proxies: proxies, logger: logger}
 	s.app = fiber.New(fiber.Config{
 		AppName:      "SakuPlan API",
 		ErrorHandler: s.errorHandler,
-
-		TrustProxy:       len(proxies.Trusted) > 0,
-		TrustProxyConfig: fiber.TrustProxyConfig{Proxies: proxies.Trusted},
-		ProxyHeader:      proxies.Header,
-		// Takes the last address no trusted proxy has, instead of the whole
-		// header, which starts with whatever the client sent.
-		EnableIPValidation: true,
 	})
 	s.routes()
 	return s

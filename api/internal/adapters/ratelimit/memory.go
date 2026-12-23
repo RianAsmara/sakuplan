@@ -2,6 +2,7 @@
 package ratelimit
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -38,7 +39,8 @@ func (m *Memory) Take(key string, now time.Time) bool {
 	if len(recent) >= m.max {
 		return false
 	}
-	m.attempts[key] = append(recent, now)
+	// The key may point into a buffer the caller reuses.
+	m.attempts[strings.Clone(key)] = append(recent, now)
 	return true
 }
 
