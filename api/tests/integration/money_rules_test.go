@@ -4,6 +4,8 @@ package integration_test
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ type moneyWorld struct {
 	ctx       context.Context
 	jakarta   *time.Location
 	now       time.Time
+	clock     *stepClock
 	user      domain.User
 	cash      domain.FinancialAccount
 	ids       system.IDGenerator
@@ -37,6 +40,7 @@ type moneyWorld struct {
 	txs       *application.TransactionService
 	paying    *application.BillService
 	saving    *application.GoalService
+	budgeting *application.BudgetService
 	planning  *application.PlanningService
 	reporting *application.ReportingService
 }
@@ -44,7 +48,7 @@ type moneyWorld struct {
 func newMoneyWorld(t *testing.T, store *postgres.Store, now time.Time) *moneyWorld {
 	t.Helper()
 	ctx := context.Background()
-	clock, ids := fixedClock{now: now}, system.NewIDGenerator()
+	clock, ids := &stepClock{now: now}, system.NewIDGenerator()
 	users, accounts, categories := postgres.NewUserRepo(store), postgres.NewAccountRepo(store), postgres.NewCategoryRepo(store)
 	txRepo, budgets, bills, goals := postgres.NewTransactionRepo(store), postgres.NewBudgetRepo(store), postgres.NewBillRepo(store), postgres.NewGoalRepo(store)
 	id := ids.New()
@@ -58,11 +62,12 @@ func newMoneyWorld(t *testing.T, store *postgres.Store, now time.Time) *moneyWor
 	}
 	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
 	return &moneyWorld{
-		t: t, ctx: ctx, jakarta: now.Location(), now: now, user: user, cash: cash, ids: ids,
+		t: t, ctx: ctx, jakarta: now.Location(), now: now, clock: clock, user: user, cash: cash, ids: ids,
 		accounts: accounts, budgets: budgets, bills: bills, goals: goals,
 		txs:       application.NewTransactionService(txRepo, accounts, categories, store, clock, ids),
 		paying:    application.NewBillService(bills, accounts, categories, txRepo, store, clock, ids),
 		saving:    application.NewGoalService(goals, accounts, txRepo, store, clock, ids),
+		budgeting: application.NewBudgetService(budgets, categories, bills, postgres.NewAuditRepo(store), store, clock, ids),
 		planning:  planning,
 		reporting: application.NewReportingService(accounts, budgets, bills, goals, categories, txRepo, planning, clock),
 	}
@@ -131,8 +136,9 @@ func (w *moneyWorld) wantUntilPayday(want domain.Money) domain.SafeToSpend {
 }
 
 func TestPostgresMoneyRules(t *testing.T) {
-	store, cleanup := startPostgres(t)
+	pool, cleanup := startPostgresPool(t)
 	defer cleanup()
+	store := postgres.NewStore(pool)
 	jakarta, err := time.LoadLocation("Asia/Jakarta")
 	if err != nil {
 		t.Fatal(err)
@@ -329,6 +335,67 @@ func TestPostgresMoneyRules(t *testing.T) {
 			t.Errorf("retry a minute later: got %s, %v, want %s", second.ID, err, first.ID)
 		}
 		w.wantUntilPayday(960_000)
+	})
+	t.Run("activating over the income warns, and the override is audited (BUD-004)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.bill(150_000, 20, created) // due once in the period
+		draft, err := w.budgeting.CreateDraft(w.ctx, w.user.ID, application.CreateBudgetInput{
+			StartDate: time.Date(2026, 8, 1, 0, 0, 0, 0, jakarta).UTC(), EndDate: time.Date(2026, 8, 31, 0, 0, 0, 0, jakarta).UTC(), Timezone: w.user.Timezone,
+			ExpectedIncome: 1_000_000, SavingsCommitment: 300_000, MinimumBuffer: 200_000, Allocations: map[string]domain.Money{utilitiesCategory: 400_000},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 150.000 + 300.000 + 200.000 + 400.000 = 1.050.000
+		want := domain.BudgetShortfallError{ExpectedIncome: 1_000_000, FixedBills: 150_000, SavingsCommitment: 300_000, MinimumBuffer: 200_000, Allocations: 400_000, Shortfall: 50_000}
+		var got domain.BudgetShortfallError
+		if _, err = w.budgeting.Activate(w.ctx, w.user, draft.ID, false); !errors.As(err, &got) || got != want {
+			t.Fatalf("got %v %+v, want %+v", err, got, want)
+		}
+		overrides := func() (count int) {
+			t.Helper()
+			if scanErr := pool.QueryRow(w.ctx, `SELECT count(*) FROM audit_logs WHERE target_id=$1 AND actor_id=$2 AND action='budget.shortfall_acknowledged'`, draft.ID, w.user.ID).Scan(&count); scanErr != nil {
+				t.Fatal(scanErr)
+			}
+			return count
+		}
+		if overrides() != 0 {
+			t.Error("a warning is not an override")
+		}
+		if _, err = w.budgeting.Activate(w.ctx, w.user, draft.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		active, err := w.budgeting.Active(w.ctx, w.user)
+		if err != nil || active.StartDate.Format(time.DateOnly) != "2026-08-01" || active.EndDate.Format(time.DateOnly) != "2026-08-31" {
+			t.Errorf("active budget: %+v, %v, want 1 to 31 August", active, err)
+		}
+		if overrides() != 1 {
+			t.Error("the override was not audited")
+		}
+	})
+	t.Run("a recommendation covers the seeded categories to the rupiah (REC-003)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.bill(1_000_000, 20, created)
+		categories := postgres.NewCategoryRepo(store)
+		got, err := application.NewRecommendationService(categories, w.bills, w.clock).Recommend(w.ctx, w.user, domain.RecommendationInput{ExpectedIncome: 5_000_000, Mode: domain.RecommendationBalanced}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seeded, err := categories.List(w.ctx, w.user.ID, domain.CategoryExpense, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byName := map[string]domain.Money{}
+		for _, category := range seeded {
+			if amount, ok := got.Allocations[category.ID]; ok {
+				byName[category.Name] = amount
+			}
+		}
+		// 5.000.000 - 1.000.000 bills - 800.000 savings = 3.200.000 over 110 points.
+		want := map[string]domain.Money{"Makanan dan Minuman": 1_163_636, "Transportasi": 581_818, "Tempat Tinggal": 581_818, "Kesehatan": 290_909, "Pendidikan": 290_909, "Hiburan": 290_910}
+		if got.SavingsCommitment != 800_000 || got.Unallocated != 0 || !maps.Equal(byName, want) {
+			t.Errorf("got %+v as %v, want %v", got, byName, want)
+		}
 	})
 	t.Run("a report with only a start date runs to the end of the month", func(t *testing.T) {
 		w := newMoneyWorld(t, store, now)
