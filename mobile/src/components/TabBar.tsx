@@ -1,7 +1,7 @@
 import type { BottomTabBarProps } from 'expo-router/tabs'
-import { Home, ReceiptText, Wallet, BarChart3, MoreHorizontal } from '@tamagui/lucide-icons-2'
-import { Text, XStack, YStack } from 'tamagui'
+import { getTokenValue, Text, XStack, YStack } from 'tamagui'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { BudgetIcon, HomeIcon, MoreIcon, ReportIcon, TransactionsIcon } from '../icons/src'
 import { DashedRule } from './DashedBox'
 
 /**
@@ -13,11 +13,11 @@ import { DashedRule } from './DashedBox'
  */
 
 const ICONS = {
-  home: Home,
-  transactions: ReceiptText,
-  budgets: Wallet,
-  reports: BarChart3,
-  more: MoreHorizontal,
+  home: HomeIcon,
+  transactions: TransactionsIcon,
+  budgets: BudgetIcon,
+  reports: ReportIcon,
+  more: MoreIcon,
 } as const
 
 const LABELS = {
@@ -65,7 +65,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                 if (!focused && !event.defaultPrevented) navigation.navigate(route.name)
               }}
             >
-              {Icon ? <Icon size={18} color={color} strokeWidth={2} /> : null}
+              {Icon ? <Icon size={18} color={getTokenValue(color, 'color')} /> : null}
               <Text
                 fontFamily="$body"
                 fontWeight="500"

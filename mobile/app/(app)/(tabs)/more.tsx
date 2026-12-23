@@ -1,21 +1,21 @@
 import type { ReactNode } from 'react'
 import { useRouter } from 'expo-router'
-import {
-  Bell,
-  ChevronRight,
-  PiggyBank,
-  ReceiptText,
-  Shield,
-  Sparkles,
-  User,
-  Wallet,
-} from '@tamagui/lucide-icons-2'
+import { ChevronRight } from '@tamagui/lucide-icons-2'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ScrollView, XStack, YStack } from 'tamagui'
+import { getTokenValue, ScrollView, XStack, YStack } from 'tamagui'
 import { TabHeader } from '../../../src/components/AppHeader'
 import { Body, GroupLabel, Screen } from '../../../src/components/primitives'
 import { useUnreadCount } from '../../../src/notifications/useUnreadCount'
 import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
+import {
+  AccountIcon,
+  AiSuggestionIcon,
+  BillIcon,
+  GoalIcon,
+  NotificationIcon,
+  PrivacyIcon,
+  ProfileIcon,
+} from '../../../src/icons/src'
 
 function NavRow({
   icon,
@@ -67,12 +67,12 @@ export default function MoreScreen() {
           <YStack>
             <GroupLabel marginBottom="$1">AKUN</GroupLabel>
             <NavRow
-              icon={<User size={16} color="$kulit" />}
+              icon={<ProfileIcon size={16} />}
               label="Profil & preferensi"
               onPress={() => router.push('/(app)/profile')}
             />
             <NavRow
-              icon={<Wallet size={16} color="$kulit" />}
+              icon={<AccountIcon size={16} />}
               label="Akun & saldo"
               onPress={() => router.push('/(app)/accounts')}
             />
@@ -81,17 +81,17 @@ export default function MoreScreen() {
           <YStack>
             <GroupLabel marginBottom="$1">PERENCANAAN</GroupLabel>
             <NavRow
-              icon={<ReceiptText size={16} color="$kulit" />}
+              icon={<BillIcon size={16} />}
               label="Tagihan berulang"
               onPress={() => router.push('/(app)/bills')}
             />
             <NavRow
-              icon={<PiggyBank size={16} color="$kulit" />}
+              icon={<GoalIcon size={16} />}
               label="Target tabungan"
               onPress={() => router.push('/(app)/goals')}
             />
             <NavRow
-              icon={<Sparkles size={16} color="$leluasa" />}
+              icon={<AiSuggestionIcon size={16} color={getTokenValue('$leluasa', 'color')} />}
               label="Rekomendasi AI"
               count={suggestions.data?.length}
               countColor="$leluasa"
@@ -102,13 +102,13 @@ export default function MoreScreen() {
           <YStack>
             <GroupLabel marginBottom="$1">APLIKASI</GroupLabel>
             <NavRow
-              icon={<Bell size={16} color="$kulit" />}
+              icon={<NotificationIcon size={16} />}
               label="Notifikasi"
               count={unread.data}
               onPress={() => router.push('/(app)/notifications')}
             />
             <NavRow
-              icon={<Shield size={16} color="$kulit" />}
+              icon={<PrivacyIcon size={16} />}
               label="Privasi & keamanan"
               onPress={() => router.push('/(app)/privacy')}
             />

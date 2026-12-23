@@ -4,11 +4,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/sakuplan/api/internal/application"
 	"github.com/sakuplan/api/internal/domain"
 )
 
 type accountDeletionRequest struct {
 	Confirmation string `json:"confirmation"`
+	Password     string `json:"password"`
 }
 
 type accountDeletionResponse struct {
@@ -21,7 +23,7 @@ func (s *Server) requestAccountDeletion(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	scheduledFor, err := s.svc.Deletion.Request(c, userID(c), req.Confirmation)
+	scheduledFor, err := s.svc.Deletion.Request(c, userID(c), application.RequestDeletionInput{Confirmation: req.Confirmation, Password: req.Password})
 	if err != nil {
 		return err
 	}

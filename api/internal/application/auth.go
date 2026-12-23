@@ -143,7 +143,8 @@ func (s *AuthService) Logout(ctx context.Context, plain string) error {
 	if err != nil {
 		return nil
 	}
-	return s.sessions.Revoke(ctx, session.ID, s.clock.Now())
+	// The whole family, so that a token rotated while the user logs out dies too.
+	return s.sessions.RevokeFamily(ctx, session.FamilyID, s.clock.Now())
 }
 
 func (s *AuthService) LogoutAll(ctx context.Context, userID string) error {

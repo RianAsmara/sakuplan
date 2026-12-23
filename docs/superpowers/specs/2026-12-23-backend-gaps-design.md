@@ -29,7 +29,8 @@ safe-to-spend: once from the balance, once as an upcoming bill.
 
 ## Account deletion (USER-004)
 
-- `confirmation` must be exactly `HAPUS`.
+- `confirmation` must be exactly `HAPUS`, and `password` must match the stored hash. A wrong password returns 403,
+  not 401, so the app does not treat it as an expired session.
 - One transaction: status `deletion_pending`, revoke all sessions, enqueue `account_deletion`, audit.
 - Grace period `ACCOUNT_DELETION_GRACE`, default 720h. The app offers no undo.
 - The purge job removes the user's financial rows, notifications, suggestions and sessions, then

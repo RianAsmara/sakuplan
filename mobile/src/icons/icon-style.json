@@ -1,0 +1,85 @@
+{
+  "name": "outline",
+  "grid": 24,
+  "live": 20,
+  "paint": "stroke",
+  "prefix": "sp",
+  "stroke": {
+    "width": 2,
+    "linecap": "round",
+    "linejoin": "round"
+  },
+  "radius": {
+    "outer": 2,
+    "inner": 1
+  },
+  "tones": {
+    "line": {
+      "fallbackOpacity": 1
+    }
+  },
+  "palette": {
+    "light": {
+      "default": {
+        "line": "#66736C"
+      },
+      "hover": {
+        "line": "#18251F"
+      },
+      "active": {
+        "line": "#006B5E"
+      },
+      "disabled": {
+        "line": "#AEB9B2"
+      }
+    }
+  },
+  "sizes": [
+    16,
+    18,
+    24
+  ],
+  "darkMode": "class",
+  "context": {
+    "font": "'IBM Plex Sans', system-ui, sans-serif",
+    "radius": 8,
+    "brand": "#006B5E",
+    "onBrand": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "sidebar": "#F7F8F4",
+    "text": "#18251F",
+    "border": "#D8DDD7"
+  },
+  "rationale": [
+    {
+      "decision": "2 px round line, 24 grid",
+      "because": "the app uses Lucide icons with strokeWidth 2; both sets appear side by side",
+      "source": "mobile/src/components/TabBar.tsx"
+    },
+    {
+      "decision": "outer radius 2",
+      "because": "cards and buttons use an 8 px radius",
+      "source": "mobile/tamagui.config.ts"
+    },
+    {
+      "decision": "default kulit, active terjaga",
+      "because": "tab bar colors for inactive and active items",
+      "source": "mobile/src/components/TabBar.tsx"
+    },
+    {
+      "decision": "sizes 16, 18, 24",
+      "because": "16 in lists, 18 in the tab bar",
+      "source": "mobile/app/(app)/(tabs)/more.tsx"
+    },
+    {
+      "decision": "pocket and stitch motif",
+      "because": "saku means pocket; the design already uses dashed pocket cards",
+      "source": "design_handoff_sakuplan_rn/SCREENS.md"
+    },
+    {
+      "decision": "light theme only",
+      "because": "the app ships one light theme",
+      "source": "mobile/tamagui.config.ts"
+    }
+  ]
+}

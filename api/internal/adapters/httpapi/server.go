@@ -209,6 +209,8 @@ func (s *Server) errorHandler(c fiber.Ctx, err error) error {
 		status, code, message = fiber.StatusForbidden, "FORBIDDEN", err.Error()
 	case errors.Is(err, domain.ErrNotFound):
 		status, code, message = fiber.StatusNotFound, "NOT_FOUND", "resource was not found"
+	case errors.Is(err, domain.ErrRateLimited):
+		status, code, message = fiber.StatusTooManyRequests, "RATE_LIMITED", err.Error()
 	case errors.Is(err, domain.ErrIdempotencyConflict):
 		status, code, message = fiber.StatusConflict, "IDEMPOTENCY_CONFLICT", err.Error()
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrBudgetOverallocated):
