@@ -1,7 +1,7 @@
 import axios, { AxiosError, AxiosHeaders, create as createAxiosClient } from 'axios'
 import { installAuthInterceptors, shouldAttemptRefresh, buildRetryConfig } from './refreshInterceptor'
 import { useAuthStore } from '../auth/store'
-import { clearRefreshToken, getRefreshToken } from '../auth/secureTokens'
+import { clearRefreshToken, getRefreshToken, saveRefreshToken } from '../auth/secureTokens'
 
 jest.mock('../auth/secureTokens')
 jest.mock('./appHeaders', () => ({ APP_HEADERS: { 'User-Agent': 'SakuPlan/test' } }))
@@ -185,5 +185,45 @@ describe('installAuthInterceptors', () => {
 
     expect(useAuthStore.getState().accessToken).toBe(expectedToken)
     expect(clearRefreshToken).toHaveBeenCalledTimes(expectedToken ? 0 : 1)
+  })
+
+  it('does not restore a session that ended while the refresh was in flight', async () => {
+    ;(getRefreshToken as jest.Mock).mockResolvedValue('refresh-token-1')
+    jest.spyOn(axios, 'post').mockImplementation(async () => {
+      useAuthStore.getState().clearSession()
+      return {
+        data: { access_token: 'new-token', refresh_token: 'refresh-token-2', user: { id: 'u1' } },
+      }
+    })
+
+    await expect(clientRejecting('old-token').get('/v1/me')).rejects.toBeDefined()
+
+    expect(useAuthStore.getState().accessToken).toBeNull()
+    expect(saveRefreshToken).not.toHaveBeenCalled()
+  })
+
+  it("does not replay a request in another user's session", async () => {
+    let calls = 0
+    const client = createAxiosClient({
+      baseURL: baseUrl,
+      adapter: async (config) => {
+        calls += 1
+        useAuthStore.getState().clearSession()
+        useAuthStore.getState().setSession('other-token', { id: 'u2' } as never)
+        throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, {
+          status: 401,
+          data: {},
+          statusText: '',
+          headers: {},
+          config,
+        })
+      },
+    })
+    installAuthInterceptors(client, baseUrl)
+
+    await expect(client.post('/v1/transactions', { amount: 1 })).rejects.toBeDefined()
+
+    expect(calls).toBe(1)
+    expect(useAuthStore.getState().accessToken).toBe('other-token')
   })
 })
