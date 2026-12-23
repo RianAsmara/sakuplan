@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ type Config struct {
 	AccessTTL       time.Duration
 	RefreshTTL      time.Duration
 	ShutdownTimeout time.Duration
+	AIBaseURL       string
+	AIAPIKey        string
+	AIModel         string
 }
 
 func Load() (Config, error) {
@@ -30,6 +34,9 @@ func Load() (Config, error) {
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		JWTIssuer:   value("JWT_ISSUER", "sakuplan-api"),
 		JWTAudience: value("JWT_AUDIENCE", "sakuplan-client"),
+		AIBaseURL:   value("AI_BASE_URL", "https://ai.sumopod.com/v1"),
+		AIAPIKey:    strings.TrimSpace(os.Getenv("SUMOPOD_API_KEY")),
+		AIModel:     value("AI_MODEL", "gpt-4o-mini"),
 	}
 	var err error
 	if cfg.DBMaxConns, err = int32Value("DB_MAX_CONNS", 10); err != nil {
@@ -50,7 +57,19 @@ func Load() (Config, error) {
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must contain at least 32 characters")
 	}
+	if cfg.AIAPIKey != "" && !validAIBaseURL(cfg.AIBaseURL, cfg.Environment) {
+		return Config{}, errors.New("AI_BASE_URL must be an https URL (http is allowed in development)")
+	}
 	return cfg, nil
+}
+
+// validAIBaseURL keeps the API key and budget figures off plaintext links.
+func validAIBaseURL(raw, environment string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" && environment == "development")
 }
 
 func value(key, fallback string) string {
