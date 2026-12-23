@@ -8,6 +8,7 @@ import { isPaidForPeriod } from '../../../src/bills/billPaymentStatus'
 import { currentBillPeriodDueDate } from '../../../src/bills/nextBillOccurrence'
 import { useBills } from '../../../src/bills/useBills'
 import { useMarkBillPaid } from '../../../src/bills/useMarkBillPaid'
+import { budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
 import { DashedBox } from '../../../src/components/DashedBox'
 import { PocketCard } from '../../../src/components/PocketCard'
@@ -25,7 +26,7 @@ import {
   Wordmark,
 } from '../../../src/components/primitives'
 import { useDashboard } from '../../../src/dashboard/useDashboard'
-import { endOfMonth, startOfMonth, toRFC3339 } from '../../../src/format/date'
+import { toRFC3339 } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 
@@ -45,9 +46,7 @@ export default function HomeScreen() {
   const bills = useBills()
   const activeBudget = useActiveBudget()
   const now = new Date()
-  const periodStart = activeBudget.data?.start_date ?? toRFC3339(startOfMonth(now))
-  const periodEnd = activeBudget.data?.end_date ?? toRFC3339(endOfMonth(now))
-  const cashFlow = useCashFlowReport({ start: periodStart, end: periodEnd })
+  const cashFlow = useCashFlowReport(budgetPeriodRange(activeBudget.data, now))
 
   const userInitial = user?.display_name?.trim()?.[0]?.toUpperCase() ?? '?'
   const markBillPaid = useMarkBillPaid()

@@ -4,50 +4,25 @@ import { TabHeader } from '../../../src/components/AppHeader'
 import { PocketCard } from '../../../src/components/PocketCard'
 import { ProgressBar } from '../../../src/components/ProgressBar'
 import { Amount, Body, Meta, MetaS, Screen, SectionHeading } from '../../../src/components/primitives'
-import {
-  addMonths,
-  endOfMonth,
-  formatMonthLongID,
-  formatMonthShortID,
-  startOfMonth,
-  toRFC3339,
-} from '../../../src/format/date'
+import { formatMonthLongID } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { CashFlowChart } from '../../../src/reports/CashFlowChart'
+import { currentMonthRange, monthSeries, trailingMonthsRange } from '../../../src/reports/monthSeries'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 
-const now = new Date()
-// "6 bulan terakhir" — a fixed trailing window ending at the current month,
-// not a navigable month picker (the design has no navigation arrows).
-const MONTH_OFFSETS = [5, 4, 3, 2, 1, 0]
-const MONTH_RANGES = MONTH_OFFSETS.map((offset) => {
-  const monthDate = addMonths(startOfMonth(now), -offset)
-  return {
-    start: toRFC3339(monthDate),
-    end: toRFC3339(endOfMonth(monthDate)),
-    label: formatMonthShortID(monthDate),
-  }
-})
+const CHART_MONTHS = 6
 
 export default function ReportsScreen() {
-  // No group_by:'month' on the API — six separate range-scoped calls to the
-  // same real endpoint Anggaran already uses, one per month, rather than
-  // fabricating monthly aggregates client-side.
-  const q0 = useCashFlowReport(MONTH_RANGES[0])
-  const q1 = useCashFlowReport(MONTH_RANGES[1])
-  const q2 = useCashFlowReport(MONTH_RANGES[2])
-  const q3 = useCashFlowReport(MONTH_RANGES[3])
-  const q4 = useCashFlowReport(MONTH_RANGES[4])
-  const q5 = useCashFlowReport(MONTH_RANGES[5])
-  const queries = [q0, q1, q2, q3, q4, q5]
+  const now = new Date()
+  const history = useCashFlowReport({ ...trailingMonthsRange(now, CHART_MONTHS), groupBy: 'month' })
+  // The history call's category_breakdown covers all six months; the footer
+  // totals and the category list are about the current month only.
+  const currentMonth = useCashFlowReport(currentMonthRange(now))
 
-  const isLoading = queries.some((q) => q.isLoading)
-  const isError = queries.some((q) => q.isError)
-  const current = q5.data
-
-  const income = queries.map((q) => q.data?.income ?? 0)
-  const expenses = queries.map((q) => q.data?.expenses ?? 0)
-  const months = MONTH_RANGES.map((range) => range.label)
+  const isLoading = history.isLoading || currentMonth.isLoading
+  const isError = history.isError || currentMonth.isError
+  const current = currentMonth.data
+  const { months, income, expenses } = monthSeries(history.data?.trend ?? [], now, CHART_MONTHS)
 
   const categories = current?.category_breakdown ?? []
   const maxCategoryAmount = Math.max(1, ...categories.map((category) => category.amount))

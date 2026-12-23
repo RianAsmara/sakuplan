@@ -4,6 +4,7 @@ import { ScrollView, Spinner, XStack, YStack } from 'tamagui'
 import { ApiError } from '../../../src/api/errors'
 import type { components } from '../../../src/api/client'
 import { computeUnallocated } from '../../../src/budgets/budgetMath'
+import { budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { riskLevelMeta } from '../../../src/budgets/riskLevel'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
 import { useCreateAndActivateBudget } from '../../../src/budgets/useCreateAndActivateBudget'
@@ -260,9 +261,7 @@ export default function BudgetsScreen() {
   // No PATCH endpoint exists to update a single allocation on an active
   // budget — SCREENS.md's "Ubah" inline editor is omitted until the API
   // supports it (see docs/PROGRESS.md 2026-08-21 entry).
-  const periodStart = activeBudget.data?.start_date ?? toRFC3339(startOfMonth(new Date()))
-  const periodEnd = activeBudget.data?.end_date ?? toRFC3339(endOfMonth(new Date()))
-  const cashFlow = useCashFlowReport({ start: periodStart, end: periodEnd })
+  const cashFlow = useCashFlowReport(budgetPeriodRange(activeBudget.data, new Date()))
   const actualByCategory = useMemo(
     () => new Map((cashFlow.data?.budget_vs_actual ?? []).map((line) => [line.category_id, line.actual])),
     [cashFlow.data],
