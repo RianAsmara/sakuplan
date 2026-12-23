@@ -24,7 +24,8 @@ type JWTConfig struct {
 type JWTManager struct{ cfg JWTConfig }
 
 type accessClaims struct {
-	Role domain.UserRole `json:"role"`
+	Role      domain.UserRole `json:"role"`
+	SessionID string          `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -35,9 +36,9 @@ func NewJWTManager(cfg JWTConfig) (*JWTManager, error) {
 	return &JWTManager{cfg: cfg}, nil
 }
 
-func (m *JWTManager) Issue(userID string, role domain.UserRole, now time.Time) (string, time.Time, error) {
+func (m *JWTManager) Issue(userID, sessionID string, role domain.UserRole, now time.Time) (string, time.Time, error) {
 	expiresAt := now.Add(m.cfg.TTL)
-	claims := accessClaims{Role: role, RegisteredClaims: jwt.RegisteredClaims{
+	claims := accessClaims{Role: role, SessionID: sessionID, RegisteredClaims: jwt.RegisteredClaims{
 		Issuer:    m.cfg.Issuer,
 		Subject:   userID,
 		Audience:  jwt.ClaimStrings{m.cfg.Audience},
@@ -64,7 +65,7 @@ func (m *JWTManager) Parse(raw string, now time.Time) (ports.AccessClaims, error
 	if err != nil || !token.Valid || claims.Subject == "" {
 		return ports.AccessClaims{}, domain.ErrUnauthorized
 	}
-	return ports.AccessClaims{UserID: claims.Subject, Role: claims.Role}, nil
+	return ports.AccessClaims{UserID: claims.Subject, Role: claims.Role, SessionID: claims.SessionID}, nil
 }
 
 type RefreshManager struct{}

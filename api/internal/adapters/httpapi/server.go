@@ -18,6 +18,7 @@ const (
 	localRequestID = "request_id"
 	localUserID    = "user_id"
 	localRole      = "role"
+	localSessionID = "session_id"
 )
 
 type Services struct {
@@ -87,6 +88,8 @@ func (s *Server) routes() {
 	secured.Post("/auth/logout-all", s.logoutAll)
 	secured.Get("/me", s.me)
 	secured.Put("/me", s.updateMe)
+	secured.Get("/sessions", s.listSessions)
+	secured.Delete("/sessions/:id", s.revokeSession)
 
 	secured.Get("/accounts", s.listAccounts)
 	secured.Post("/accounts", s.createAccount)
@@ -151,6 +154,7 @@ func (s *Server) requireAuth(c fiber.Ctx) error {
 	}
 	c.Locals(localUserID, claims.UserID)
 	c.Locals(localRole, claims.Role)
+	c.Locals(localSessionID, claims.SessionID)
 	return c.Next()
 }
 

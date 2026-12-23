@@ -131,7 +131,7 @@ func (s *AuthService) Refresh(ctx context.Context, plain string, userAgent, ip s
 	if _, err = s.sessions.Rotate(ctx, current.ID, replacement, now); err != nil {
 		return TokenPair{}, err
 	}
-	access, accessExpiry, err := s.access.Issue(user.ID, user.Role, now)
+	access, accessExpiry, err := s.access.Issue(user.ID, current.FamilyID, user.Role, now)
 	if err != nil {
 		return TokenPair{}, err
 	}
@@ -159,7 +159,7 @@ func (s *AuthService) newSession(ctx context.Context, user domain.User, userAgen
 	if _, err = s.sessions.Create(ctx, session); err != nil {
 		return TokenPair{}, err
 	}
-	access, expiry, err := s.access.Issue(user.ID, user.Role, now)
+	access, expiry, err := s.access.Issue(user.ID, session.FamilyID, user.Role, now)
 	if err != nil {
 		return TokenPair{}, err
 	}

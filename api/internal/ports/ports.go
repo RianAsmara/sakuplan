@@ -23,10 +23,12 @@ type PasswordHasher interface {
 type AccessClaims struct {
 	UserID string
 	Role   domain.UserRole
+	// SessionID is empty for tokens issued before the sid claim existed.
+	SessionID string
 }
 
 type AccessTokenManager interface {
-	Issue(userID string, role domain.UserRole, now time.Time) (string, time.Time, error)
+	Issue(userID, sessionID string, role domain.UserRole, now time.Time) (string, time.Time, error)
 	Parse(token string, now time.Time) (AccessClaims, error)
 }
 

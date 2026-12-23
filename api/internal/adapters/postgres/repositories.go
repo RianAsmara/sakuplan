@@ -41,6 +41,12 @@ func (r *SessionRepo) Revoke(c context.Context, id string, t time.Time) error {
 func (r *SessionRepo) RevokeFamily(c context.Context, id string, t time.Time) error {
 	return r.s.RevokeSessionFamily(c, id, t)
 }
+func (r *SessionRepo) RevokeFamilyForUser(c context.Context, u, f string, t time.Time) error {
+	return r.s.RevokeUserSessionFamily(c, u, f, t)
+}
+func (r *SessionRepo) ListActive(c context.Context, u string, now time.Time) ([]domain.Session, error) {
+	return r.s.ListActiveSessions(c, u, now)
+}
 func (r *SessionRepo) RevokeAllForUser(c context.Context, id string, t time.Time) error {
 	return r.s.RevokeAllSessions(c, id, t)
 }

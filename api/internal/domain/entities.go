@@ -52,6 +52,16 @@ type RefreshSession struct {
 	IPAddress    string
 }
 
+// Session is a refresh-token family as shown to its owner. ID is the family ID,
+// which stays the same across token rotation.
+type Session struct {
+	ID           string
+	UserAgent    string
+	LastActiveAt time.Time
+	CreatedAt    time.Time
+	Current      bool
+}
+
 type AccountType string
 
 const (

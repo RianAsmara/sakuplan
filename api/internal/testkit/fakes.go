@@ -49,7 +49,7 @@ func (Hasher) Verify(h, p string) error {
 
 type Access struct{}
 
-func (Access) Issue(id string, role domain.UserRole, now time.Time) (string, time.Time, error) {
+func (Access) Issue(id, sessionID string, role domain.UserRole, now time.Time) (string, time.Time, error) {
 	return "access:" + id, now.Add(15 * time.Minute), nil
 }
 func (Access) Parse(token string, now time.Time) (ports.AccessClaims, error) {
@@ -167,6 +167,44 @@ func (r *Sessions) RevokeFamily(_ context.Context, f string, at time.Time) error
 		}
 	}
 	return nil
+}
+func (r *Sessions) RevokeFamilyForUser(_ context.Context, u, f string, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := false
+	for id, s := range r.ByID {
+		if s.FamilyID != f || s.UserID != u {
+			continue
+		}
+		found = true
+		if s.RevokedAt == nil {
+			s.RevokedAt = &at
+			r.ByID[id] = s
+		}
+	}
+	if !found {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+func (r *Sessions) ListActive(_ context.Context, u string, now time.Time) ([]domain.Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []domain.Session{}
+	for _, live := range r.ByID {
+		if live.UserID != u || live.RevokedAt != nil || !live.ExpiresAt.After(now) {
+			continue
+		}
+		v := domain.Session{ID: live.FamilyID, UserAgent: live.UserAgent, LastActiveAt: live.CreatedAt, CreatedAt: live.CreatedAt}
+		for _, s := range r.ByID {
+			if s.FamilyID == live.FamilyID && s.CreatedAt.Before(v.CreatedAt) {
+				v.CreatedAt = s.CreatedAt
+			}
+		}
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastActiveAt.After(out[j].LastActiveAt) })
+	return out, nil
 }
 func (r *Sessions) RevokeAllForUser(_ context.Context, u string, at time.Time) error {
 	r.mu.Lock()

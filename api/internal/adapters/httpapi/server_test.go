@@ -20,16 +20,17 @@ import (
 
 type testAccess struct{}
 
-func (testAccess) Issue(userID string, role domain.UserRole, now time.Time) (string, time.Time, error) {
-	return "access:" + userID, now.Add(15 * time.Minute), nil
+func (testAccess) Issue(userID, sessionID string, role domain.UserRole, now time.Time) (string, time.Time, error) {
+	return "access:" + userID + "|" + sessionID, now.Add(15 * time.Minute), nil
 }
 
 func (testAccess) Parse(raw string, _ time.Time) (ports.AccessClaims, error) {
-	userID, ok := strings.CutPrefix(raw, "access:")
+	raw, ok := strings.CutPrefix(raw, "access:")
+	userID, sessionID, _ := strings.Cut(raw, "|")
 	if !ok || userID == "" {
 		return ports.AccessClaims{}, domain.ErrUnauthorized
 	}
-	return ports.AccessClaims{UserID: userID, Role: domain.RoleUser}, nil
+	return ports.AccessClaims{UserID: userID, Role: domain.RoleUser, SessionID: sessionID}, nil
 }
 
 type testFixtures struct {

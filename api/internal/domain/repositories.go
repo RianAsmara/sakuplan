@@ -18,6 +18,10 @@ type SessionRepository interface {
 	Rotate(context.Context, string, RefreshSession, time.Time) (RefreshSession, error)
 	Revoke(context.Context, string, time.Time) error
 	RevokeFamily(context.Context, string, time.Time) error
+	// RevokeFamilyForUser returns ErrNotFound when the family is not the user's.
+	RevokeFamilyForUser(ctx context.Context, userID, familyID string, at time.Time) error
+	// ListActive returns the user's live sessions, most recently active first.
+	ListActive(ctx context.Context, userID string, now time.Time) ([]Session, error)
 	RevokeAllForUser(context.Context, string, time.Time) error
 }
 
