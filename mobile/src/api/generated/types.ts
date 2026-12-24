@@ -476,6 +476,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a bill or starts it again (BILL-001). Unpaid due dates of a stopped bill are no longer reserved; its payment history stays. */
+        patch: operations["updateBill"];
+        trace?: never;
+    };
     "/v1/bills/{id}/occurrences": {
         parameters: {
             query?: never;
@@ -510,6 +529,25 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/goals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Archives a goal or makes it active again (GOAL-001). An archived goal reserves nothing; its contributions stay. */
+        patch: operations["updateGoal"];
         trace?: never;
     };
     "/v1/goals/{id}/contributions": {
@@ -860,6 +898,9 @@ export interface components {
             account_id: string;
             reminder_days?: number;
         };
+        UpdateBillRequest: {
+            active: boolean;
+        };
         Bill: components["schemas"]["CreateBillRequest"] & {
             /** Format: uuid */
             id: string;
@@ -918,6 +959,10 @@ export interface components {
             target_date?: string;
             monthly_commitment: components["schemas"]["Money"];
             priority: number;
+        };
+        UpdateGoalRequest: {
+            /** @enum {string} */
+            status: "active" | "archived";
         };
         Goal: components["schemas"]["CreateGoalRequest"] & {
             /** Format: uuid */
@@ -984,6 +1029,8 @@ export interface components {
         Recommendation: {
             /** @enum {string} */
             mode: "conservative" | "balanced" | "flexible";
+            /** @description Bills set aside before anything else. Income = fixed_bills + debt_payments + minimum_buffer + savings_commitment + allocations + unallocated. With warning MANDATORY_OBLIGATIONS_EXCEED_INCOME, unallocated is negative and is the shortfall. */
+            fixed_bills: components["schemas"]["Money"];
             savings_commitment: components["schemas"]["Money"];
             minimum_buffer: components["schemas"]["Money"];
             allocations: {
@@ -2011,6 +2058,34 @@ export interface operations {
             };
         };
     };
+    updateBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBillRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     markBillPaid: {
         parameters: {
             query?: never;
@@ -2085,6 +2160,34 @@ export interface operations {
                     "application/json": components["schemas"]["Goal"];
                 };
             };
+        };
+    };
+    updateGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated goal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     contributeToGoal: {

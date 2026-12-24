@@ -573,6 +573,28 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Bill' }
+  /v1/bills/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    patch:
+      tags: [Bills]
+      operationId: updateBill
+      description: >-
+        Stops a bill or starts it again (BILL-001). Unpaid due dates of a
+        stopped bill are no longer reserved; its payment history stays.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateBillRequest' }
+      responses:
+        '200':
+          description: Updated bill.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bill' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /v1/bills/{id}/occurrences:
     parameters:
       - $ref: '#/components/parameters/ResourceID'
@@ -624,6 +646,28 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Goal' }
+  /v1/goals/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    patch:
+      tags: [Goals]
+      operationId: updateGoal
+      description: >-
+        Archives a goal or makes it active again (GOAL-001). An archived goal
+        reserves nothing; its contributions stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateGoalRequest' }
+      responses:
+        '200':
+          description: Updated goal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Goal' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /v1/goals/{id}/contributions:
     parameters:
       - $ref: '#/components/parameters/ResourceID'
@@ -982,6 +1026,11 @@ components:
         category_id: { type: string, format: uuid }
         account_id: { type: string, format: uuid }
         reminder_days: { type: integer, minimum: 0, maximum: 90 }
+    UpdateBillRequest:
+      type: object
+      required: [active]
+      properties:
+        active: { type: boolean }
     Bill:
       allOf:
         - $ref: '#/components/schemas/CreateBillRequest'
@@ -1049,6 +1098,11 @@ components:
         target_date: { type: string, format: date-time }
         monthly_commitment: { $ref: '#/components/schemas/Money' }
         priority: { type: integer }
+    UpdateGoalRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [active, archived] }
     Goal:
       allOf:
         - $ref: '#/components/schemas/CreateGoalRequest'
@@ -1111,9 +1165,16 @@ components:
           additionalProperties: { $ref: '#/components/schemas/Money' }
     Recommendation:
       type: object
-      required: [mode, savings_commitment, minimum_buffer, allocations, unallocated, warnings, reason_codes]
+      required: [mode, fixed_bills, savings_commitment, minimum_buffer, allocations, unallocated, warnings, reason_codes]
       properties:
         mode: { type: string, enum: [conservative, balanced, flexible] }
+        fixed_bills:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: >-
+            Bills set aside before anything else. Income = fixed_bills +
+            debt_payments + minimum_buffer + savings_commitment + allocations +
+            unallocated. With warning MANDATORY_OBLIGATIONS_EXCEED_INCOME,
+            unallocated is negative and is the shortfall.
         savings_commitment: { $ref: '#/components/schemas/Money' }
         minimum_buffer: { $ref: '#/components/schemas/Money' }
         allocations:
