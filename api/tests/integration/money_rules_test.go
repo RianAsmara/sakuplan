@@ -65,8 +65,8 @@ func newMoneyWorld(t *testing.T, store *postgres.Store, now time.Time) *moneyWor
 		t: t, ctx: ctx, jakarta: now.Location(), now: now, clock: clock, user: user, cash: cash, ids: ids,
 		accounts: accounts, budgets: budgets, bills: bills, goals: goals,
 		txs:       application.NewTransactionService(txRepo, accounts, categories, store, clock, ids),
-		paying:    application.NewBillService(bills, accounts, categories, txRepo, store, clock, ids),
-		saving:    application.NewGoalService(goals, accounts, txRepo, store, clock, ids),
+		paying:    application.NewBillService(bills, accounts, categories, txRepo, postgres.NewAuditRepo(store), store, clock, ids),
+		saving:    application.NewGoalService(goals, accounts, txRepo, postgres.NewAuditRepo(store), store, clock, ids),
 		budgeting: application.NewBudgetService(budgets, categories, bills, postgres.NewAuditRepo(store), store, clock, ids),
 		planning:  planning,
 		reporting: application.NewReportingService(accounts, budgets, bills, goals, categories, txRepo, planning, clock),
@@ -395,6 +395,93 @@ func TestPostgresMoneyRules(t *testing.T) {
 		want := map[string]domain.Money{"Makanan dan Minuman": 1_163_636, "Transportasi": 581_818, "Tempat Tinggal": 581_818, "Kesehatan": 290_909, "Pendidikan": 290_909, "Hiburan": 290_910}
 		if got.SavingsCommitment != 800_000 || got.Unallocated != 0 || !maps.Equal(byName, want) {
 			t.Errorf("got %+v as %v, want %v", got, byName, want)
+		}
+	})
+	t.Run("a stopped bill releases what it reserved and takes it back (BILL-001)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		bill := w.bill(150_000, 20, created) // 20 July, never paid, and 20 August
+		w.bill(40_000, 10, now)
+		w.wantUntilPayday(660_000)
+		set := func(active bool) {
+			t.Helper()
+			for range 2 { // repeating it changes nothing
+				if got, setErr := w.paying.SetActive(w.ctx, w.user, bill.ID, active); setErr != nil || got.Active != active {
+					t.Fatalf("set active %t: got %+v, %v", active, got, setErr)
+				}
+			}
+		}
+		at := func(m time.Month, d int) {
+			w.now = time.Date(2026, m, d, 9, 0, 0, 0, jakarta)
+			w.clock.now = w.now
+		}
+		set(false)
+		w.wantUntilPayday(960_000)
+		set(true)
+		w.wantUntilPayday(660_000)
+
+		// Stopped from 5 August to 21 October: August and September are skipped,
+		// and so is 20 October. July stays owed, November is due before payday.
+		set(false)
+		at(10, 21)
+		w.wantUntilPayday(1_000_000 - 3*40_000) // 10 August, September and October
+		set(true)
+		w.wantUntilPayday(1_000_000 - 3*40_000 - 150_000)
+		at(10, 25)
+		w.wantUntilPayday(1_000_000 - 4*40_000 - 2*150_000)
+
+		if _, setErr := w.paying.SetActive(w.ctx, newMoneyWorld(t, store, now).user, bill.ID, false); !errors.Is(setErr, domain.ErrNotFound) {
+			t.Errorf("another user: got %v, want not found", setErr)
+		}
+		var stopped, resumed int
+		if scanErr := pool.QueryRow(w.ctx, `SELECT count(*) FILTER (WHERE action='bill.stopped'),count(*) FILTER (WHERE action='bill.resumed') FROM audit_logs WHERE target_id=$1 AND actor_id=$2`, bill.ID, w.user.ID).Scan(&stopped, &resumed); scanErr != nil || stopped != 2 || resumed != 2 {
+			t.Errorf("audit: %d stops and %d starts, %v, want 2 and 2", stopped, resumed, scanErr)
+		}
+	})
+	t.Run("parallel requests stop a bill once", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		bill := w.bill(150_000, 20, now)
+		for _, active := range []bool{false, true} {
+			_, errs := inParallel(func(int) (string, error) {
+				_, setErr := w.paying.SetActive(w.ctx, w.user, bill.ID, active)
+				return "", setErr
+			})
+			if joined := errors.Join(errs...); joined != nil {
+				t.Fatal(joined)
+			}
+		}
+		if got, getErr := w.bills.Get(w.ctx, w.user.ID, bill.ID); getErr != nil || len(got.Pauses) != 1 {
+			t.Errorf("got %+v, %v, want one pause", got.Pauses, getErr)
+		}
+	})
+	t.Run("an archived goal releases what it reserved and takes it back (GOAL-001)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		goal := w.goal(300_000)
+		w.contribute(goal.ID, 100_000, now)
+		w.wantUntilPayday(700_000) // 900.000 - 200.000
+		set := func(status domain.GoalStatus) error {
+			_, setErr := w.saving.SetStatus(w.ctx, w.user.ID, goal.ID, status)
+			return setErr
+		}
+		if setErr := set(domain.GoalArchived); setErr != nil {
+			t.Fatal(setErr)
+		}
+		w.wantUntilPayday(900_000)
+		if total, totalErr := w.goals.ContributedTotal(w.ctx, w.user.ID, goal.ID); totalErr != nil || total != 100_000 {
+			t.Errorf("contributions of an archived goal: got %d, %v, want 100.000", total, totalErr)
+		}
+		namesake := w.goal(0) // the name is free while the goal is archived
+		if setErr := set(domain.GoalActive); !errors.Is(setErr, domain.ErrConflict) {
+			t.Errorf("name taken: got %v, want a conflict", setErr)
+		}
+		if _, setErr := w.saving.SetStatus(w.ctx, w.user.ID, namesake.ID, domain.GoalArchived); setErr != nil {
+			t.Fatal(setErr)
+		}
+		if setErr := set(domain.GoalActive); setErr != nil {
+			t.Fatal(setErr)
+		}
+		w.wantUntilPayday(700_000)
+		if _, setErr := w.saving.SetStatus(w.ctx, newMoneyWorld(t, store, now).user.ID, goal.ID, domain.GoalArchived); !errors.Is(setErr, domain.ErrNotFound) {
+			t.Errorf("another user: got %v, want not found", setErr)
 		}
 	})
 	t.Run("a report with only a start date runs to the end of the month", func(t *testing.T) {

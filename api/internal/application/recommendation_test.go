@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -71,7 +72,10 @@ func TestRecommendFillsInBillsAndCategories(t *testing.T) {
 			if !maps.Equal(got.Allocations, tt.want) {
 				t.Errorf("allocations: got %v, want %v", got.Allocations, tt.want)
 			}
-			total := tt.wantBills + got.SavingsCommitment + got.MinimumBuffer + got.Unallocated
+			if got.FixedBills != tt.wantBills {
+				t.Errorf("fixed bills: got %d, want %d", got.FixedBills, tt.wantBills)
+			}
+			total := got.FixedBills + got.SavingsCommitment + got.MinimumBuffer + got.Unallocated
 			for _, amount := range got.Allocations {
 				total += amount
 			}
@@ -85,5 +89,49 @@ func TestRecommendFillsInBillsAndCategories(t *testing.T) {
 	svc := application.NewRecommendationService(testkit.NewCategories(), bills, testkit.Clock{Time: now})
 	if _, err := svc.Recommend(context.Background(), user, domain.RecommendationInput{ExpectedIncome: 1}, &negative); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Errorf("negative bills: got %v, want invalid input", err)
+	}
+}
+
+// Income = bills + debt + buffer + savings + allocations + unallocated, also
+// when the obligations exceed it and unallocated is the negative shortfall.
+func TestRecommendationPartsAddUpToTheIncome(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 7)) //nolint:gosec // a fixed seed makes a failure reproducible
+	svc := application.NewRecommendationService(nil, nil, nil)
+	amount := func(n int) domain.Money { return domain.Money(rng.IntN(n)) }
+	enough, short := 0, 0
+	for range 20_000 {
+		in := domain.RecommendationInput{
+			ExpectedIncome: 1 + amount(20_000_000), FixedBills: amount(6_000_000), DebtPayments: amount(3_000_000), MinimumBuffer: amount(2_000_000), RequestedSavings: amount(5_000_000),
+			Mode:            []domain.RecommendationMode{domain.RecommendationConservative, domain.RecommendationBalanced, domain.RecommendationFlexible}[rng.IntN(3)],
+			CategoryWeights: map[string]int{"a": rng.IntN(50), "b": rng.IntN(50), "c": rng.IntN(50)},
+		}
+		if rng.IntN(2) == 0 {
+			in.LockedAllocations = map[string]domain.Money{"a": amount(1_000_000)}
+		}
+		r, err := svc.Generate(in)
+		if errors.Is(err, domain.ErrBudgetOverallocated) {
+			continue // more locked than there is to share out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := r.FixedBills + in.DebtPayments + r.MinimumBuffer + r.SavingsCommitment + r.Unallocated
+		for _, v := range r.Allocations {
+			if v < 0 {
+				t.Fatalf("negative allocation: %+v", r)
+			}
+			sum += v
+		}
+		if sum != in.ExpectedIncome {
+			t.Fatalf("the parts add up to %d of %d: %+v from %+v", sum, in.ExpectedIncome, r, in)
+		}
+		if len(r.Warnings) > 0 {
+			short++
+		} else {
+			enough++
+		}
+	}
+	if enough < 1000 || short < 1000 {
+		t.Fatalf("too few cases to prove anything: %d enough, %d short", enough, short)
 	}
 }

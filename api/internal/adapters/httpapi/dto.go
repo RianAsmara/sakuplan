@@ -220,6 +220,7 @@ func mapSafeToSpend(v domain.SafeToSpend) safeToSpendResponse {
 
 type recommendationResponse struct {
 	Mode              domain.RecommendationMode `json:"mode"`
+	FixedBills        domain.Money              `json:"fixed_bills"`
 	SavingsCommitment domain.Money              `json:"savings_commitment"`
 	MinimumBuffer     domain.Money              `json:"minimum_buffer"`
 	Allocations       map[string]domain.Money   `json:"allocations"`
@@ -236,7 +237,7 @@ func mapRecommendation(v domain.Recommendation) recommendationResponse {
 	if v.Warnings == nil {
 		v.Warnings = []string{}
 	}
-	return recommendationResponse{Mode: v.Mode, SavingsCommitment: v.SavingsCommitment, MinimumBuffer: v.MinimumBuffer, Allocations: v.Allocations, Unallocated: v.Unallocated, Warnings: v.Warnings, ReasonCodes: v.ReasonCodes}
+	return recommendationResponse{Mode: v.Mode, FixedBills: v.FixedBills, SavingsCommitment: v.SavingsCommitment, MinimumBuffer: v.MinimumBuffer, Allocations: v.Allocations, Unallocated: v.Unallocated, Warnings: v.Warnings, ReasonCodes: v.ReasonCodes}
 }
 
 type upcomingBillResponse struct {

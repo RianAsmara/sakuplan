@@ -133,6 +133,30 @@ func (s *Server) listBills(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": out})
 }
 
+type updateBillRequest struct {
+	Active *bool `json:"active"`
+}
+
+func (s *Server) updateBill(c fiber.Ctx) error {
+	var req updateBillRequest
+	if err := c.Bind().Body(&req); err != nil || req.Active == nil {
+		return domain.ErrInvalidInput
+	}
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	location, err := time.LoadLocation(u.Timezone)
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Bills.SetActive(c, u, c.Params("id"), *req.Active)
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapBill(v, location))
+}
+
 type markBillPaidRequest struct {
 	DueDate time.Time `json:"due_date"`
 }
@@ -182,6 +206,22 @@ func (s *Server) listGoals(c fiber.Ctx) error {
 		out = append(out, mapGoal(item))
 	}
 	return c.JSON(fiber.Map{"data": out})
+}
+
+type updateGoalRequest struct {
+	Status domain.GoalStatus `json:"status"`
+}
+
+func (s *Server) updateGoal(c fiber.Ctx) error {
+	var req updateGoalRequest
+	if err := c.Bind().Body(&req); err != nil {
+		return domain.ErrInvalidInput
+	}
+	v, err := s.svc.Goals.SetStatus(c, userID(c), c.Params("id"), req.Status)
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapGoal(v))
 }
 
 type contributeGoalRequest struct {

@@ -57,6 +57,8 @@ type TransactionRepository interface {
 	GetByIdempotency(context.Context, string, string, string) (Transaction, error)
 	List(context.Context, string, Page) ([]Transaction, string, error)
 	SpentByCategory(context.Context, string, time.Time, time.Time) (map[string]Money, error)
+	// UnbilledSpentByCategory leaves out payments of registered bills.
+	UnbilledSpentByCategory(context.Context, string, time.Time, time.Time) (map[string]Money, error)
 	CashFlowTotals(context.Context, string, time.Time, time.Time) (Money, Money, error)
 	CashFlowTrend(context.Context, string, time.Time, time.Time, string) ([]TrendPoint, error)
 }
@@ -73,12 +75,14 @@ type BudgetRepository interface {
 	List(context.Context, string) ([]BudgetPeriod, error)
 }
 
-// BillRepository returns bills with their paid due dates loaded.
+// BillRepository returns bills with their paid due dates and pauses loaded.
 type BillRepository interface {
 	Create(context.Context, RecurringBill) (RecurringBill, error)
 	Get(context.Context, string, string) (RecurringBill, error)
 	List(context.Context, string, bool) ([]RecurringBill, error)
-	Update(context.Context, RecurringBill) (RecurringBill, error)
+	// SetActive stops a bill or starts it again and records the pause; today is
+	// the user's calendar day. It reports false when nothing changed.
+	SetActive(ctx context.Context, userID, billID string, active bool, today, at time.Time) (bool, error)
 	// AddOccurrence returns ErrConflict when the due date is already paid.
 	AddOccurrence(context.Context, BillOccurrence) (BillOccurrence, error)
 	// GetOccurrenceByTransactionID also finds a voided occurrence.

@@ -118,10 +118,12 @@ func (s *Server) routes() {
 
 	secured.Get("/bills", s.listBills)
 	secured.Post("/bills", s.createBill)
+	secured.Patch("/bills/:id", s.updateBill)
 	secured.Post("/bills/:id/occurrences", s.markBillPaid)
 
 	secured.Get("/goals", s.listGoals)
 	secured.Post("/goals", s.createGoal)
+	secured.Patch("/goals/:id", s.updateGoal)
 	secured.Post("/goals/:id/contributions", s.contributeGoal)
 
 	secured.Get("/planning/safe-to-spend", s.safeToSpend)

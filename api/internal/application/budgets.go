@@ -108,7 +108,7 @@ func (s *BudgetService) Activate(ctx context.Context, user domain.User, budgetID
 				return domain.ErrInvalidInput
 			}
 		}
-		bills, err := s.bills.List(txctx, user.ID, true)
+		bills, err := s.bills.List(txctx, user.ID, false)
 		if err != nil {
 			return err
 		}
@@ -153,9 +153,10 @@ func budgetShortfall(b domain.BudgetPeriod, bills []domain.RecurringBill, locati
 	}, nil
 }
 
-// billsDue totals the bills due from first to last, both included.
+// billsDue totals the bills due from first to last, both included. Stopped
+// bills count for the due dates already paid.
 func billsDue(bills []domain.RecurringBill, first, last time.Time, location *time.Location) (domain.Money, error) {
-	return billsTotal(bills, func(b domain.RecurringBill) int { return len(b.Occurrences(first, last, location)) })
+	return billsTotal(bills, func(b domain.RecurringBill) int { return len(b.CommittedDates(first, last, location)) })
 }
 
 // SetAllocation sets one category's allocation on a draft or active budget,

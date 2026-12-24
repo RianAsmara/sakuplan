@@ -18,7 +18,7 @@ func TestMarkBillPaidIsIdempotent(t *testing.T) {
 		{ID: "b1", UserID: "u1", Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: "c1", AccountID: "a1", Active: true, CreatedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
 	}}
 	txs := testkit.NewTransactions(accounts)
-	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), txs, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
+	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), txs, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
 
 	dueDate := time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)
 	input := application.MarkBillPaidInput{BillID: "b1", DueDate: dueDate, IdempotencyKey: "bill-pay-key"}
@@ -51,7 +51,7 @@ func TestMarkBillPaidRejectsDuplicatePeriodUnderNewKey(t *testing.T) {
 		{ID: "b1", UserID: "u1", Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: "c1", AccountID: "a1", Active: true, CreatedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
 	}}
 	txs := testkit.NewTransactions(accounts)
-	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), txs, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
+	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), txs, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
 
 	dueDate := time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)
 	if _, err := svc.MarkPaid(context.Background(), "u1", application.MarkBillPaidInput{BillID: "b1", DueDate: dueDate, IdempotencyKey: "pay-key-1"}); err != nil {

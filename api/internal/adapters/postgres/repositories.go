@@ -123,6 +123,9 @@ func (r *TransactionRepo) List(c context.Context, u string, p domain.Page) ([]do
 func (r *TransactionRepo) SpentByCategory(c context.Context, u string, f, t time.Time) (map[string]domain.Money, error) {
 	return r.s.SpentByCategory(c, u, f, t)
 }
+func (r *TransactionRepo) UnbilledSpentByCategory(c context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	return r.s.UnbilledSpentByCategory(c, u, start, end)
+}
 func (r *TransactionRepo) CashFlowTotals(c context.Context, u string, f, t time.Time) (domain.Money, domain.Money, error) {
 	return r.s.CashFlowTotals(c, u, f, t)
 }
@@ -170,8 +173,8 @@ func (r *BillRepo) Get(c context.Context, u, id string) (domain.RecurringBill, e
 func (r *BillRepo) List(c context.Context, u string, a bool) ([]domain.RecurringBill, error) {
 	return r.s.ListBills(c, u, a)
 }
-func (r *BillRepo) Update(c context.Context, v domain.RecurringBill) (domain.RecurringBill, error) {
-	return r.s.UpdateBill(c, v)
+func (r *BillRepo) SetActive(c context.Context, u, id string, active bool, today, at time.Time) (bool, error) {
+	return r.s.SetBillActive(c, u, id, active, today, at)
 }
 func (r *BillRepo) AddOccurrence(c context.Context, v domain.BillOccurrence) (domain.BillOccurrence, error) {
 	return r.s.AddBillOccurrence(c, v)

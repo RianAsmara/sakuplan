@@ -374,7 +374,19 @@ func (s *Store) ListTransactions(ctx context.Context, u string, p domain.Page) (
 	return out, next, nil
 }
 func (s *Store) SpentByCategory(ctx context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT category_id::text,COALESCE(SUM(amount),0) FROM financial_transactions WHERE user_id=$1 AND type='expense' AND reversed_by_id IS NULL AND occurred_at >= $2 AND occurred_at < $3 GROUP BY category_id`, u, start, end)
+	return s.spentByCategory(ctx, "true", u, start, end)
+}
+
+// notABillPayment is a condition on financial_transactions t.
+const notABillPayment = `NOT EXISTS (SELECT 1 FROM bill_occurrences o WHERE o.transaction_id=t.id)`
+
+func (s *Store) UnbilledSpentByCategory(ctx context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	return s.spentByCategory(ctx, notABillPayment, u, start, end)
+}
+
+// spentByCategory adds condition, a constant, to the query.
+func (s *Store) spentByCategory(ctx context.Context, condition, u string, start, end time.Time) (map[string]domain.Money, error) {
+	rows, err := s.db(ctx).Query(ctx, `SELECT t.category_id::text,COALESCE(SUM(t.amount),0) FROM financial_transactions t WHERE t.user_id=$1 AND t.type='expense' AND t.reversed_by_id IS NULL AND t.occurred_at >= $2 AND t.occurred_at < $3 AND `+condition+` GROUP BY t.category_id`, u, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -555,11 +567,17 @@ func (s *Store) CreateBill(ctx context.Context, b domain.RecurringBill) (domain.
 }
 
 const billColumns = `b.id,b.user_id,b.name,b.amount,b.due_day,b.frequency,b.category_id,b.account_id,b.reminder_days,b.active,b.created_at,b.updated_at,
-	ARRAY(SELECT o.due_date FROM bill_occurrences o WHERE o.bill_id=b.id AND o.voided_at IS NULL ORDER BY o.due_date)`
+	ARRAY(SELECT o.due_date FROM bill_occurrences o WHERE o.bill_id=b.id AND o.voided_at IS NULL ORDER BY o.due_date),
+	ARRAY(SELECT p.stopped_on FROM bill_pauses p WHERE p.bill_id=b.id AND p.resumed_on IS NOT NULL ORDER BY p.id),
+	ARRAY(SELECT p.resumed_on FROM bill_pauses p WHERE p.bill_id=b.id AND p.resumed_on IS NOT NULL ORDER BY p.id)`
 
 func scanBill(row pgx.Row) (domain.RecurringBill, error) {
 	var b domain.RecurringBill
-	err := row.Scan(&b.ID, &b.UserID, &b.Name, &b.Amount, &b.DueDay, &b.Frequency, &b.CategoryID, &b.AccountID, &b.ReminderDays, &b.Active, &b.CreatedAt, &b.UpdatedAt, &b.PaidDueDates)
+	var stopped, resumed []time.Time
+	err := row.Scan(&b.ID, &b.UserID, &b.Name, &b.Amount, &b.DueDay, &b.Frequency, &b.CategoryID, &b.AccountID, &b.ReminderDays, &b.Active, &b.CreatedAt, &b.UpdatedAt, &b.PaidDueDates, &stopped, &resumed)
+	for i := range stopped {
+		b.Pauses = append(b.Pauses, domain.BillPause{StoppedOn: stopped[i], ResumedOn: resumed[i]})
+	}
 	return b, mapError(err)
 }
 func (s *Store) GetBill(ctx context.Context, u, id string) (domain.RecurringBill, error) {
@@ -590,9 +608,25 @@ func (s *Store) GetBillOccurrenceByTransactionID(ctx context.Context, userID, tr
 	err := s.db(ctx).QueryRow(ctx, `SELECT id,bill_id,user_id,due_date,amount,transaction_id,created_at,voided_at FROM bill_occurrences WHERE user_id=$1 AND transaction_id=$2`, userID, transactionID).Scan(&o.ID, &o.BillID, &o.UserID, &o.DueDate, &o.Amount, &o.TransactionID, &o.CreatedAt, &o.VoidedAt)
 	return o, mapError(err)
 }
-func (s *Store) UpdateBill(ctx context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
-	_, err := s.db(ctx).Exec(ctx, `UPDATE recurring_bills SET name=$3,amount=$4,due_day=$5,frequency=$6,category_id=$7,account_id=$8,reminder_days=$9,active=$10,updated_at=$11 WHERE id=$1 AND user_id=$2`, b.ID, b.UserID, b.Name, b.Amount, b.DueDay, b.Frequency, b.CategoryID, b.AccountID, b.ReminderDays, b.Active, b.UpdatedAt)
-	return b, mapError(err)
+
+// SetBillActive locks the bill with its first statement, so of two equal
+// requests only one records a pause.
+func (s *Store) SetBillActive(ctx context.Context, u, id string, active bool, today, at time.Time) (bool, error) {
+	changed := false
+	err := s.WithinTransaction(ctx, func(txctx context.Context) error {
+		tag, err := s.db(txctx).Exec(txctx, `UPDATE recurring_bills SET active=$3,updated_at=$4 WHERE id=$1 AND user_id=$2 AND active<>$3`, id, u, active, at)
+		if err != nil || tag.RowsAffected() == 0 {
+			return mapError(err)
+		}
+		changed = true
+		if active {
+			_, err = s.db(txctx).Exec(txctx, `UPDATE bill_pauses SET resumed_on=$3::date WHERE bill_id=$1 AND user_id=$2 AND resumed_on IS NULL`, id, u, today)
+		} else {
+			_, err = s.db(txctx).Exec(txctx, `INSERT INTO bill_pauses(bill_id,user_id,stopped_on) VALUES($1,$2,$3::date)`, id, u, today)
+		}
+		return mapError(err)
+	})
+	return changed && err == nil, err
 }
 
 // Goals

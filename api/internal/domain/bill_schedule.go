@@ -13,6 +13,10 @@ import (
 //   - yearly: the first such date, then the same month every year
 //   - weekly: the creation day, then every seven days
 //
+// Unpaid dates while the bill was stopped are left out. The day it was stopped
+// and the day it was started again still count, so stopping and starting on one
+// day changes nothing.
+//
 // A due day the month does not have moves to the month's last day. Weekly and
 // yearly bills cannot be created yet; they store no weekday or month, so the
 // creation day is their anchor.
@@ -48,6 +52,16 @@ func (b RecurringBill) NextUnpaidOccurrence(location *time.Location) time.Time {
 	return time.Time{} // unreachable: a schedule never ends
 }
 
+// CommittedDates lists the due dates in [from, through] that take up money of
+// that period: all of an active bill, and those already paid of a stopped one.
+func (b RecurringBill) CommittedDates(from, through time.Time, location *time.Location) []time.Time {
+	dates := b.Occurrences(from, through, location)
+	if !b.Active {
+		dates = slices.DeleteFunc(dates, func(due time.Time) bool { return !b.paid(due) })
+	}
+	return dates
+}
+
 func (b RecurringBill) IsOccurrence(due time.Time, location *time.Location) bool {
 	return len(b.Occurrences(due, due, location)) == 1
 }
@@ -56,9 +70,26 @@ func (b RecurringBill) paid(due time.Time) bool {
 	return slices.ContainsFunc(b.PaidDueDates, func(p time.Time) bool { return CalendarDate(p).Equal(due) })
 }
 
-// schedule yields the due dates in order, without end. It skips ahead to about
-// from, so the cost of a range does not depend on how far away it is.
+func (b RecurringBill) skipped(due time.Time) bool {
+	return slices.ContainsFunc(b.Pauses, func(p BillPause) bool {
+		return due.After(CalendarDate(p.StoppedOn)) && due.Before(CalendarDate(p.ResumedOn))
+	}) && !b.paid(due)
+}
+
+// schedule yields the due dates in order, without end.
 func (b RecurringBill) schedule(from time.Time, location *time.Location) func(yield func(time.Time) bool) {
+	return func(yield func(time.Time) bool) {
+		for due := range b.calendar(from, location) {
+			if !b.skipped(due) && !yield(due) {
+				return
+			}
+		}
+	}
+}
+
+// calendar is the schedule as if the bill was never stopped. It skips ahead to
+// about from, so the cost of a range does not depend on how far away it is.
+func (b RecurringBill) calendar(from time.Time, location *time.Location) func(yield func(time.Time) bool) {
 	return func(yield func(time.Time) bool) {
 		created := CalendarDate(b.CreatedAt.In(location))
 		if b.Frequency == BillWeekly {

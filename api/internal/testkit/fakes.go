@@ -412,6 +412,20 @@ func (r *Transactions) SpentByCategory(_ context.Context, u string, s, e time.Ti
 	}
 	return out, nil
 }
+func (r *Transactions) UnbilledSpentByCategory(_ context.Context, u string, s, e time.Time) (map[string]domain.Money, error) {
+	out := map[string]domain.Money{}
+	for _, t := range r.ByID {
+		if t.UserID == u && t.Type == domain.TransactionExpense && t.ReversedByID == "" && !r.paysBill(t.ID) && !t.OccurredAt.Before(s) && t.OccurredAt.Before(e) {
+			out[t.CategoryID] += t.Amount
+		}
+	}
+	return out, nil
+}
+
+// paysBill needs Bills to be set.
+func (r *Transactions) paysBill(id string) bool {
+	return r.Bills != nil && slices.ContainsFunc(r.Bills.Occurrences, func(o domain.BillOccurrence) bool { return o.TransactionID == id })
+}
 func (r *Transactions) CashFlowTotals(_ context.Context, u string, s, e time.Time) (domain.Money, domain.Money, error) {
 	var income, expenses domain.Money
 	for _, t := range r.ByID {
@@ -548,6 +562,7 @@ func (r *Budgets) List(_ context.Context, u string) ([]domain.BudgetPeriod, erro
 type Bills struct {
 	Items       []domain.RecurringBill
 	Occurrences []domain.BillOccurrence
+	stopped     map[string]time.Time // since when, for bills now stopped
 }
 
 func (r *Bills) Create(_ context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
@@ -583,8 +598,25 @@ func (r *Bills) withPaidDueDates(b domain.RecurringBill) domain.RecurringBill {
 	slices.SortFunc(b.PaidDueDates, time.Time.Compare)
 	return b
 }
-func (r *Bills) Update(_ context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
-	return b, nil
+func (r *Bills) SetActive(_ context.Context, u, id string, active bool, today, at time.Time) (bool, error) {
+	for i := range r.Items {
+		b := &r.Items[i]
+		if b.UserID != u || b.ID != id || b.Active == active {
+			continue
+		}
+		b.Active, b.UpdatedAt = active, at
+		if stopped, ok := r.stopped[id]; ok && active {
+			b.Pauses = append(b.Pauses, domain.BillPause{StoppedOn: stopped, ResumedOn: today})
+			delete(r.stopped, id)
+		} else if !active {
+			if r.stopped == nil {
+				r.stopped = map[string]time.Time{}
+			}
+			r.stopped[id] = today
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 func (r *Bills) AddOccurrence(_ context.Context, o domain.BillOccurrence) (domain.BillOccurrence, error) {

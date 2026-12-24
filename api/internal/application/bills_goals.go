@@ -14,13 +14,14 @@ type BillService struct {
 	accounts   domain.AccountRepository
 	categories domain.CategoryRepository
 	txs        domain.TransactionRepository
+	audits     domain.AuditRepository
 	uow        ports.UnitOfWork
 	clock      ports.Clock
 	ids        ports.IDGenerator
 }
 
-func NewBillService(repo domain.BillRepository, accounts domain.AccountRepository, categories domain.CategoryRepository, txs domain.TransactionRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *BillService {
-	return &BillService{repo: repo, accounts: accounts, categories: categories, txs: txs, uow: uow, clock: clock, ids: ids}
+func NewBillService(repo domain.BillRepository, accounts domain.AccountRepository, categories domain.CategoryRepository, txs domain.TransactionRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *BillService {
+	return &BillService{repo: repo, accounts: accounts, categories: categories, txs: txs, audits: audits, uow: uow, clock: clock, ids: ids}
 }
 func (s *BillService) Create(ctx context.Context, userID string, b domain.RecurringBill) (domain.RecurringBill, error) {
 	b.Name = strings.TrimSpace(b.Name)
@@ -54,6 +55,35 @@ func (s *BillService) Create(ctx context.Context, userID string, b domain.Recurr
 }
 func (s *BillService) List(ctx context.Context, userID string, active bool) ([]domain.RecurringBill, error) {
 	return s.repo.List(ctx, userID, active)
+}
+
+// SetActive stops a bill or starts it again (BILL-001). A stopped bill reserves
+// nothing. Once started again it owes what was unpaid up to the day it was
+// stopped and everything from today on, but nothing in between.
+func (s *BillService) SetActive(ctx context.Context, user domain.User, billID string, active bool) (domain.RecurringBill, error) {
+	now, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return domain.RecurringBill{}, err
+	}
+	var out domain.RecurringBill
+	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		changed, txErr := s.repo.SetActive(txctx, user.ID, billID, active, domain.CalendarDate(now), now)
+		if txErr != nil {
+			return txErr
+		}
+		if out, txErr = s.repo.Get(txctx, user.ID, billID); txErr != nil || !changed {
+			return txErr
+		}
+		action := "bill.stopped"
+		if active {
+			action = "bill.resumed"
+		}
+		return s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: user.ID, Action: action, TargetType: "bill", TargetID: billID, OccurredAt: now})
+	})
+	if err != nil {
+		return domain.RecurringBill{}, err
+	}
+	return out, nil
 }
 
 type MarkBillPaidInput struct {
@@ -155,13 +185,14 @@ type GoalService struct {
 	repo     domain.GoalRepository
 	accounts domain.AccountRepository
 	txs      domain.TransactionRepository
+	audits   domain.AuditRepository
 	uow      ports.UnitOfWork
 	clock    ports.Clock
 	ids      ports.IDGenerator
 }
 
-func NewGoalService(repo domain.GoalRepository, accounts domain.AccountRepository, txs domain.TransactionRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *GoalService {
-	return &GoalService{repo: repo, accounts: accounts, txs: txs, uow: uow, clock: clock, ids: ids}
+func NewGoalService(repo domain.GoalRepository, accounts domain.AccountRepository, txs domain.TransactionRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *GoalService {
+	return &GoalService{repo: repo, accounts: accounts, txs: txs, audits: audits, uow: uow, clock: clock, ids: ids}
 }
 func (s *GoalService) Create(ctx context.Context, userID string, g domain.SavingGoal) (domain.SavingGoal, error) {
 	g.Name = strings.TrimSpace(g.Name)
@@ -179,6 +210,36 @@ func (s *GoalService) Create(ctx context.Context, userID string, g domain.Saving
 
 func (s *GoalService) List(ctx context.Context, userID string, activeOnly bool) ([]domain.SavingGoal, error) {
 	return s.repo.List(ctx, userID, activeOnly)
+}
+
+// SetStatus archives a goal or makes it active again (GOAL-001). An archived goal
+// reserves nothing and keeps its contributions. Making it active returns
+// ErrConflict when another goal has taken its name.
+func (s *GoalService) SetStatus(ctx context.Context, userID, goalID string, status domain.GoalStatus) (domain.SavingGoal, error) {
+	if status != domain.GoalActive && status != domain.GoalArchived {
+		return domain.SavingGoal{}, domain.ErrInvalidInput
+	}
+	var out domain.SavingGoal
+	err := s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		var err error
+		if out, err = s.repo.Get(txctx, userID, goalID); err != nil || out.Status == status {
+			return err
+		}
+		now := s.clock.Now()
+		out.Status, out.UpdatedAt = status, now
+		if out, err = s.repo.Update(txctx, out); err != nil {
+			return err
+		}
+		action := "goal.archived"
+		if status == domain.GoalActive {
+			action = "goal.reactivated"
+		}
+		return s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: action, TargetType: "goal", TargetID: goalID, OccurredAt: now})
+	})
+	if err != nil {
+		return domain.SavingGoal{}, err
+	}
+	return out, nil
 }
 
 type ContributeInput struct {
@@ -207,8 +268,12 @@ func (s *GoalService) Contribute(ctx context.Context, userID string, in Contribu
 		return s.repo.GetContributionByTransactionID(ctx, userID, tx.ID)
 	}
 	return idempotent(ctx, s.txs, s.uow, idempotencyKey{userID, operation, in.IdempotencyKey, hash}, replay, func(txctx context.Context, out *domain.GoalContribution) error {
-		if _, err := s.repo.Get(txctx, userID, in.GoalID); err != nil {
+		goal, err := s.repo.Get(txctx, userID, in.GoalID)
+		if err != nil {
 			return err
+		}
+		if goal.Status == domain.GoalArchived {
+			return domain.ErrConflict
 		}
 		account, err := s.accounts.Get(txctx, userID, in.AccountID)
 		if err != nil {
@@ -224,7 +289,7 @@ func (s *GoalService) Contribute(ctx context.Context, userID string, in Contribu
 			Type:                 domain.TransactionAdjustment,
 			Amount:               in.Amount,
 			OccurredAt:           in.OccurredAt,
-			Note:                 "saving goal contribution",
+			Note:                 "Menabung untuk " + goal.Name,
 			Reason:               "debit:saving_goal_contribution",
 			IdempotencyKey:       in.IdempotencyKey,
 			IdempotencyOperation: operation,

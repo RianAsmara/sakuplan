@@ -17,7 +17,7 @@ func TestGoalContributionIsIdempotent(t *testing.T) {
 	goals := testkit.NewGoals()
 	_, _ = goals.Create(context.Background(), domain.SavingGoal{ID: "g1", UserID: "u1", TargetAmount: 5_000_000, Status: domain.GoalActive})
 	txs := testkit.NewTransactions(accounts)
-	svc := application.NewGoalService(goals, accounts, txs, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
+	svc := application.NewGoalService(goals, accounts, txs, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC)}, &testkit.IDs{})
 
 	input := application.ContributeInput{GoalID: "g1", AccountID: "a1", Amount: 100_000, IdempotencyKey: "goal-key"}
 	first, err := svc.Contribute(context.Background(), "u1", input)
@@ -43,7 +43,7 @@ func TestGoalContributionIsIdempotent(t *testing.T) {
 }
 
 func TestGoalRejectsNegativePlanningFields(t *testing.T) {
-	svc := application.NewGoalService(testkit.NewGoals(), testkit.NewAccounts(), testkit.NewTransactions(nil), testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
+	svc := application.NewGoalService(testkit.NewGoals(), testkit.NewAccounts(), testkit.NewTransactions(nil), &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
 	_, err := svc.Create(context.Background(), "u1", domain.SavingGoal{
 		Name:              "Emergency fund",
 		TargetAmount:      1_000_000,

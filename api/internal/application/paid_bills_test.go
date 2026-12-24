@@ -31,7 +31,7 @@ func TestPaidBillIsNotDeductedTwiceFromSafeToSpend(t *testing.T) {
 		t.Fatalf("expected the unpaid bill to be reserved, got %+v", before)
 	}
 
-	billService := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(accounts), testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
+	billService := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(accounts), &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
 	if _, err = billService.MarkPaid(ctx, "u1", application.MarkBillPaidInput{BillID: "bill1", DueDate: time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), IdempotencyKey: "pay-aug-2026"}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestMarkBillPaidRejectsADateTheBillIsNotDueOn(t *testing.T) {
 	_, _, accounts, _, _, _, bills, _ := reportingFixture(now)
 	_, _ = accounts.Create(ctx, domain.FinancialAccount{ID: "a1", UserID: "u1", InitialBalance: 500_000})
 	bills.Items = []domain.RecurringBill{{ID: "bill1", UserID: "u1", Amount: 150_000, DueDay: 10, Frequency: domain.BillMonthly, AccountID: "a1", Active: true, CreatedAt: now}}
-	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(accounts), testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
+	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(accounts), &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
 	for _, due := range []time.Time{time.Date(2026, 8, 11, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)} {
 		if _, err := svc.MarkPaid(ctx, "u1", application.MarkBillPaidInput{BillID: "bill1", DueDate: due, IdempotencyKey: "pay-wrong-day", Timezone: "Asia/Jakarta"}); !errors.Is(err, domain.ErrInvalidInput) {
 			t.Fatalf("%v: expected invalid input, got %v", due, err)
@@ -76,7 +76,7 @@ func TestMarkBillPaidStoresTheDueDayInTheUserTimezone(t *testing.T) {
 	_, _, accounts, _, _, _, bills, _ := reportingFixture(now)
 	_, _ = accounts.Create(ctx, domain.FinancialAccount{ID: "a1", UserID: "u1"})
 	bills.Items = []domain.RecurringBill{{ID: "bill1", UserID: "u1", Amount: 150_000, DueDay: 10, Frequency: domain.BillMonthly, AccountID: "a1", Active: true, CreatedAt: now}}
-	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(accounts), testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
+	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(accounts), &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{})
 
 	got, err := svc.MarkPaid(ctx, "u1", application.MarkBillPaidInput{BillID: "bill1", DueDate: time.Date(2026, 8, 9, 17, 0, 0, 0, time.UTC), IdempotencyKey: "pay-aug-2026", Timezone: "Asia/Jakarta"})
 	if err != nil {

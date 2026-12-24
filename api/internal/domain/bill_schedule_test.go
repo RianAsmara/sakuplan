@@ -2,6 +2,7 @@ package domain
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -100,5 +101,47 @@ func TestOccurrencesFarFromTheCreationDay(t *testing.T) {
 				t.Errorf("%s due %d: %d steps to reach the year 9999", frequency, dueDay, steps)
 			}
 		}
+	}
+}
+
+func TestDueDatesWhileABillWasStoppedAreNotOwed(t *testing.T) {
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	const due = "2026-06-10 2026-07-10 2026-08-10 2026-09-10 2026-10-10"
+	cases := []struct {
+		name   string
+		pauses []BillPause
+		paid   []time.Time
+		want   string
+	}{
+		{"never stopped", nil, nil, due},
+		{"earlier unpaid ones stay owed", []BillPause{{day(7, 20), day(9, 20)}}, nil, "2026-06-10 2026-07-10 2026-10-10"},
+		{"the day it was stopped still counts", []BillPause{{day(7, 10), day(8, 9)}}, nil, due},
+		{"so does the day it was started again", []BillPause{{day(7, 11), day(8, 10)}}, nil, due},
+		{"the days next to those do not", []BillPause{{day(7, 9), day(8, 11)}}, nil, "2026-06-10 2026-09-10 2026-10-10"},
+		{"stopped and started on one day", []BillPause{{day(7, 10), day(7, 10)}}, nil, due},
+		{"stopped twice", []BillPause{{day(6, 9), day(6, 11)}, {day(8, 1), day(8, 31)}}, nil, "2026-07-10 2026-09-10 2026-10-10"},
+		{"paid ones are not owed anyway", []BillPause{{day(7, 20), day(9, 20)}}, []time.Time{day(6, 10), day(8, 10)}, "2026-07-10 2026-10-10"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			bill := RecurringBill{Active: true, DueDay: 10, CreatedAt: day(6, 1), Pauses: tt.pauses, PaidDueDates: tt.paid}
+			var got []string
+			for _, d := range bill.UnpaidOccurrences(day(10, 31), time.UTC) {
+				got = append(got, d.Format(time.DateOnly))
+			}
+			if joined := strings.Join(got, " "); joined != tt.want {
+				t.Fatalf("got %s, want %s", joined, tt.want)
+			}
+		})
+	}
+
+	// A payment made ahead for a date that was then skipped still took money.
+	bill := RecurringBill{Active: true, DueDay: 10, CreatedAt: day(6, 1), Pauses: []BillPause{{day(7, 20), day(9, 20)}}, PaidDueDates: []time.Time{day(8, 10)}}
+	if got := len(bill.CommittedDates(day(7, 1), day(9, 30), time.UTC)); got != 2 {
+		t.Errorf("active: got %d committed dates, want July and August", got)
+	}
+	bill.Active = false
+	if got := len(bill.CommittedDates(day(7, 1), day(9, 30), time.UTC)); got != 1 {
+		t.Errorf("stopped: got %d committed dates, want only the paid one", got)
 	}
 }

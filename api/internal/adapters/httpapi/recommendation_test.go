@@ -28,7 +28,7 @@ func TestRecommendationHTTPFlow(t *testing.T) {
 		t.Fatalf("unexpected recommendation: %s", body)
 	}
 	status, body = requestStatus(t, server.App(), http.MethodPost, path, token, map[string]any{"expected_income": 1000, "fixed_bills": 2000, "debt_payments": 0, "minimum_buffer": 0, "mode": "balanced"})
-	if status != http.StatusOK || strings.Contains(string(body), "null") || !strings.Contains(string(body), "MANDATORY_OBLIGATIONS_EXCEED_INCOME") {
+	if status != http.StatusOK || strings.Contains(string(body), "null") || !strings.Contains(string(body), `"fixed_bills":2000`) || !strings.Contains(string(body), `"unallocated":-1000`) || !strings.Contains(string(body), "MANDATORY_OBLIGATIONS_EXCEED_INCOME") {
 		t.Fatalf("status=%d body=%s", status, body)
 	}
 }

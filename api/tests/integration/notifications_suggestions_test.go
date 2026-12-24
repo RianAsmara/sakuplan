@@ -94,7 +94,7 @@ func TestPostgresNotificationScanAndInbox(t *testing.T) {
 	svc := application.NewNotificationService(s.inbox, s.users, s.budgets, s.bills, s.goals, s.categories, s.transactions, planning, s.clock, s.ids)
 
 	s.activeBudget(t, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), map[string]domain.Money{foodCategory: 1_000_000, transportCategory: 100_000})
-	billService := application.NewBillService(s.bills, s.accounts, s.categories, s.transactions, s.store, s.clock, s.ids)
+	billService := application.NewBillService(s.bills, s.accounts, s.categories, s.transactions, postgres.NewAuditRepo(s.store), s.store, s.clock, s.ids)
 	var paid domain.RecurringBill
 	for _, name := range []string{"Internet", "Listrik"} {
 		bill, err := billService.Create(ctx, s.user.ID, domain.RecurringBill{Name: name, Amount: 400_000, DueDay: 24, CategoryID: billCategory, AccountID: s.cash.ID, ReminderDays: 3})

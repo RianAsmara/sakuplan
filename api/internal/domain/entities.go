@@ -212,6 +212,15 @@ type RecurringBill struct {
 	UpdatedAt    time.Time
 	// PaidDueDates holds the due dates paid and not reversed, oldest first.
 	PaidDueDates []time.Time
+	// Pauses holds the finished periods in which the bill was stopped.
+	Pauses []BillPause
+}
+
+// BillPause is a period between stopping a bill and starting it again, as
+// calendar days of the user.
+type BillPause struct {
+	StoppedOn time.Time
+	ResumedOn time.Time
 }
 
 // LastPaidDueDate is the latest paid due date, or nil if none is paid. It says
@@ -292,6 +301,7 @@ type RecommendationInput struct {
 
 type Recommendation struct {
 	Mode              RecommendationMode
+	FixedBills        Money
 	SavingsCommitment Money
 	MinimumBuffer     Money
 	Allocations       map[string]Money

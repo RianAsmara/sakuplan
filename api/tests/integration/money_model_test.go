@@ -51,11 +51,14 @@ type modelBill struct {
 	amount  domain.Money
 	dueDay  int
 	created string
+	stopped string      // the day it was stopped, "" while active
+	pauses  [][2]string // stopped and started again
 }
 
 type modelGoal struct {
 	id              string
 	monthly, target domain.Money
+	archived        bool
 }
 
 type modelBudget struct {
@@ -118,10 +121,21 @@ func (m *moneyModel) isPaid(billID, due string) bool {
 	return slices.ContainsFunc(m.moves, func(v modelMove) bool { return !v.reversed && v.bill == billID && v.due == due })
 }
 
+// owed tells whether an unpaid bill is to be paid on day: it is due then, and
+// the bill was not stopped before and started again after.
+func (m *moneyModel) owed(b modelBill, day string) bool {
+	for _, p := range b.pauses {
+		if p[0] < day && day < p[1] {
+			return false
+		}
+	}
+	return isDueDay(day, b.dueDay) && !m.isPaid(b.id, day)
+}
+
 func (m *moneyModel) unpaid(b modelBill, through string) []string {
 	var out []string
 	for day := b.created; day <= through; day = dayAfter(day, 1) {
-		if isDueDay(day, b.dueDay) && !m.isPaid(b.id, day) {
+		if m.owed(b, day) {
 			out = append(out, day)
 		}
 	}
@@ -130,7 +144,7 @@ func (m *moneyModel) unpaid(b modelBill, through string) []string {
 
 func (m *moneyModel) nextUnpaid(b modelBill) string {
 	for day := b.created; ; day = dayAfter(day, 1) {
-		if isDueDay(day, b.dueDay) && !m.isPaid(b.id, day) {
+		if m.owed(b, day) {
 			return day
 		}
 	}
@@ -140,7 +154,7 @@ func (m *moneyModel) billsDue(first, last string) domain.Money {
 	var total domain.Money
 	for _, b := range m.bills {
 		for day := first; day <= last; day = dayAfter(day, 1) {
-			if day >= b.created && isDueDay(day, b.dueDay) {
+			if day >= b.created && (m.isPaid(b.id, day) || b.stopped == "" && m.owed(b, day)) {
 				total += b.amount
 			}
 		}
@@ -229,6 +243,9 @@ func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
 	}
 	payday := m.nextPayday()
 	for _, b := range m.bills {
+		if b.stopped != "" {
+			continue
+		}
 		safe.UpcomingBills += b.amount * domain.Money(len(m.unpaid(b, payday)))
 		next := m.nextUnpaid(b)
 		out.NextDue[b.id] = next
@@ -237,6 +254,9 @@ func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
 		}
 	}
 	for _, g := range m.goals {
+		if g.archived {
+			continue
+		}
 		out.Saved[g.id] = m.saved(g.id, anyDay)
 		safe.RemainingSavingsCommitment += m.goalNeeds(g)
 	}

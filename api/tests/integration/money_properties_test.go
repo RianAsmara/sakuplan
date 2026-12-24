@@ -142,10 +142,11 @@ func (h *household) transaction() moneyRequest {
 }
 
 func (h *household) contribution() (moneyRequest, bool) {
-	if len(h.model.goals) == 0 {
+	goals := slices.DeleteFunc(slices.Clone(h.model.goals), func(g modelGoal) bool { return g.archived })
+	if len(goals) == 0 {
 		return moneyRequest{}, false
 	}
-	goal, account, amount, at := h.model.goals[h.rng.IntN(len(h.model.goals))], h.account(), h.amount(), h.moment()
+	goal, account, amount, at := goals[h.rng.IntN(len(goals))], h.account(), h.amount(), h.moment()
 	if need := h.model.goalNeeds(goal); need > 0 && h.rng.IntN(2) == 0 {
 		at, amount = h.now, min(amount, need)
 	}
@@ -158,10 +159,11 @@ func (h *household) contribution() (moneyRequest, bool) {
 
 // payment pays the oldest unpaid due date of a bill, or sometimes a later one.
 func (h *household) payment() (moneyRequest, bool) {
-	if len(h.model.bills) == 0 {
+	bills := slices.DeleteFunc(slices.Clone(h.model.bills), func(b modelBill) bool { return b.stopped != "" })
+	if len(bills) == 0 {
 		return moneyRequest{}, false
 	}
-	bill := h.model.bills[h.rng.IntN(len(h.model.bills))]
+	bill := bills[h.rng.IntN(len(bills))]
 	unpaid := h.model.unpaid(bill, dayAfter(h.model.today(), 70))
 	if len(unpaid) == 0 {
 		return moneyRequest{}, false
@@ -222,7 +224,7 @@ func (h *household) allLiquid(move modelMove) bool {
 // as it was.
 func (h *household) step() (untilPaydayUnchangedBy string) {
 	h.t.Helper()
-	switch h.rng.IntN(13) {
+	switch h.rng.IntN(16) {
 	case 0, 1:
 		h.now = h.now.Add(time.Duration(1+h.rng.IntN(4*24*60)) * time.Minute)
 		h.clock.now, h.model.now = h.now, h.now
@@ -280,6 +282,22 @@ func (h *household) step() (untilPaydayUnchangedBy string) {
 				return "contributing within the commitment"
 			}
 		}
+	case 11, 12:
+		if len(h.model.bills) > 0 {
+			h.stopOrStart(&h.model.bills[h.rng.IntN(len(h.model.bills))])
+		}
+	case 13:
+		if len(h.model.goals) > 0 {
+			goal := &h.model.goals[h.rng.IntN(len(h.model.goals))]
+			goal.archived = !goal.archived
+			h.logf("goal archived: %t", goal.archived)
+			status := domain.GoalActive
+			if goal.archived {
+				status = domain.GoalArchived
+			}
+			_, err := h.saving.SetStatus(h.ctx, h.user.ID, goal.id, status)
+			h.must(err)
+		}
 	default:
 		r := h.transaction()
 		h.do(r)
@@ -288,6 +306,20 @@ func (h *household) step() (untilPaydayUnchangedBy string) {
 		}
 	}
 	return ""
+}
+
+func (h *household) stopOrStart(bill *modelBill) {
+	h.t.Helper()
+	start := bill.stopped != ""
+	h.logf("bill of %d due on the %d active: %t", bill.amount, bill.dueDay, start)
+	_, err := h.paying.SetActive(h.ctx, h.user, bill.id, start)
+	h.must(err)
+	if start {
+		bill.pauses = append(bill.pauses, [2]string{bill.stopped, h.model.today()})
+		bill.stopped = ""
+	} else {
+		bill.stopped = h.model.today()
+	}
 }
 
 // newBudget adds a budget from today and checks the shortfall it reports.

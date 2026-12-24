@@ -88,7 +88,7 @@ func (s *RecommendationService) Generate(in domain.RecommendationInput) (domain.
 	}
 	available := in.ExpectedIncome - mandatory
 	if available < 0 {
-		return domain.Recommendation{Mode: in.Mode, MinimumBuffer: in.MinimumBuffer, Unallocated: available, Warnings: []string{"MANDATORY_OBLIGATIONS_EXCEED_INCOME"}, ReasonCodes: []string{"PROTECT_MANDATORY_OBLIGATIONS"}}, nil
+		return domain.Recommendation{Mode: in.Mode, FixedBills: in.FixedBills, MinimumBuffer: in.MinimumBuffer, Unallocated: available, Warnings: []string{"MANDATORY_OBLIGATIONS_EXCEED_INCOME"}, ReasonCodes: []string{"PROTECT_MANDATORY_OBLIGATIONS"}}, nil
 	}
 	savingsRate := int64(20)
 	switch in.Mode {
@@ -158,5 +158,5 @@ func (s *RecommendationService) Generate(in domain.RecommendationInput) (domain.
 		allocs[k] = amount
 		allocated += amount
 	}
-	return domain.Recommendation{Mode: in.Mode, SavingsCommitment: savings, MinimumBuffer: in.MinimumBuffer, Allocations: allocs, Unallocated: spendable - lockedTotal - allocated, ReasonCodes: []string{"MODE_BASED_SAVINGS_RATE", "PROTECT_FIXED_BILLS", "PROTECT_MINIMUM_BUFFER"}}, nil
+	return domain.Recommendation{Mode: in.Mode, FixedBills: in.FixedBills, SavingsCommitment: savings, MinimumBuffer: in.MinimumBuffer, Allocations: allocs, Unallocated: spendable - lockedTotal - allocated, ReasonCodes: []string{"MODE_BASED_SAVINGS_RATE", "PROTECT_FIXED_BILLS", "PROTECT_MINIMUM_BUFFER"}}, nil
 }

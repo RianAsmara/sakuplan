@@ -22,6 +22,7 @@ var userDataTables = []string{
 	"ai_usage",
 	"saving_goal_contributions",
 	"bill_occurrences",
+	"bill_pauses",
 	"financial_transactions",
 	"budget_periods",
 	"recurring_bills",

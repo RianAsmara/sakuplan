@@ -94,9 +94,10 @@ func startPostgresPool(t *testing.T) (*pgxpool.Pool, func()) {
 
 func createUser(t *testing.T, repo domain.UserRepository, ids system.IDGenerator, now time.Time) domain.User {
 	t.Helper()
+	id := ids.New()
 	user, err := repo.Create(context.Background(), domain.User{
-		ID:                     ids.New(),
-		Email:                  "integration@example.com",
+		ID:                     id,
+		Email:                  id + "@example.com",
 		DisplayName:            "Integration User",
 		PasswordHash:           "not-used-in-this-test",
 		Status:                 domain.UserStatusActive,
@@ -372,7 +373,7 @@ func TestPostgresMarkBillPaid(t *testing.T) {
 
 	user := createUser(t, users, ids, now)
 	accountService := application.NewAccountService(accounts, clock, ids)
-	billService := application.NewBillService(bills, accounts, categories, transactions, store, clock, ids)
+	billService := application.NewBillService(bills, accounts, categories, transactions, postgres.NewAuditRepo(store), store, clock, ids)
 
 	cash, err := accountService.Create(ctx, user.ID, application.CreateAccountInput{
 		Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 1_000_000, Spendable: true,
