@@ -586,6 +586,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/planning/buffer-release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes the buffer available to spend until the next payday. Releasing it again in the same cycle changes nothing. */
+        post: operations["releaseBuffer"];
+        /** @description Protects the buffer again. Changes nothing when it is not released. */
+        delete: operations["restoreBuffer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/planning/recommendations": {
         parameters: {
             query?: never;
@@ -897,6 +915,11 @@ export interface components {
             /** Format: uuid */
             account_id: string;
             reminder_days?: number;
+            /**
+             * Format: date
+             * @description The first due date that is owed. In the past for an overdue bill, or later than the next one when that is already paid. It must fall on due_day, or on the last day of a month without it, and be at most 366 days from today. Default: the first due date on or after the day the bill is added.
+             */
+            first_due_date?: string;
         };
         UpdateBillRequest: {
             active: boolean;
@@ -957,6 +980,7 @@ export interface components {
             target_amount: components["schemas"]["Money"];
             /** Format: date-time */
             target_date?: string;
+            /** @description Set aside every payday cycle, from a payday through the day before the next. */
             monthly_commitment: components["schemas"]["Money"];
             priority: number;
         };
@@ -1000,6 +1024,7 @@ export interface components {
             liquid_balance: components["schemas"]["Money"];
             upcoming_bills: components["schemas"]["Money"];
             remaining_savings_commitment: components["schemas"]["Money"];
+            /** @description 0 while buffer_released is true. */
             minimum_buffer: components["schemas"]["Money"];
             until_payday: components["schemas"]["Money"];
             daily: components["schemas"]["Money"];
@@ -1007,6 +1032,10 @@ export interface components {
             days_remaining: number;
             /** @enum {string} */
             risk_level: "healthy" | "attention" | "high";
+            /** @description The user released the buffer until payday. */
+            buffer_released: boolean;
+            /** @description True from payday until the next payday while no income, other than reversed income, is dated on or after the third day before that payday. False when the user's first account was created on or after that payday, because its opening balance may already contain the salary. Ask the user to record the salary; the figures already run to the next payday. */
+            awaiting_income: boolean;
         };
         RecommendationRequest: {
             expected_income: components["schemas"]["Money"];
@@ -1070,7 +1099,10 @@ export interface components {
             /** @description Calendar days from today to the next payday; 1 means tomorrow. */
             days_until_payday: number;
             budget_total: components["schemas"]["Money"];
+            /** @description Spent in the allocated categories. Payments of registered bills do not count. */
             budget_used: components["schemas"]["Money"];
+            /** @description Same as in SafeToSpend. */
+            awaiting_income: boolean;
             budget_remaining: components["schemas"]["Money"];
             upcoming_bill?: components["schemas"]["UpcomingBill"] | null;
             goals: components["schemas"]["GoalProgress"][];
@@ -1081,6 +1113,7 @@ export interface components {
             category_id: string;
             name: string;
             budgeted: components["schemas"]["Money"];
+            /** @description Spent in this category. Payments of registered bills do not count, so it can be lower than in category_breakdown. */
             actual: components["schemas"]["Money"];
             variance: components["schemas"]["Money"];
         };
@@ -2228,6 +2261,46 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Deterministic safe-to-spend calculation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+        };
+    };
+    releaseBuffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new safe-to-spend calculation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+        };
+    };
+    restoreBuffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new safe-to-spend calculation. */
             200: {
                 headers: {
                     [name: string]: unknown;
