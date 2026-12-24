@@ -55,7 +55,7 @@ export default function RegisterScreen() {
             <YStack gap="$5" width="100%" maxWidth={440} alignSelf="center">
               <YStack gap="$1">
                 <TabTitle accessibilityRole="header">Buat akun</TabTitle>
-                <Body color="$kulit">Lihat berapa yang aman kamu belanjakan hari ini.</Body>
+                <Body color="$kulit">Lihat rata-rata yang aman kamu belanjakan per hari.</Body>
               </YStack>
 
               {register.isError ? (

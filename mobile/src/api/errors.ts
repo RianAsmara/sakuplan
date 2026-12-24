@@ -8,6 +8,8 @@ export class ApiError extends Error {
   /** The API's own error code, such as BUDGET_SHORTFALL. */
   code?: string
   details?: unknown
+  /** True when the request may have been saved: no answer, or an answer that does not tell. */
+  outcomeUnknown: boolean
 
   constructor(message: string, status: number, body?: { code?: string; details?: unknown }) {
     super(message)
@@ -15,6 +17,7 @@ export class ApiError extends Error {
     this.details = body?.details
     this.name = 'ApiError'
     this.status = status
+    this.outcomeUnknown = status >= 500 || status === 408
   }
 }
 
@@ -30,13 +33,15 @@ export function errorBody(error: unknown): { code?: string; details?: unknown } 
   return isAxiosError(error) ? error.response?.data?.error : undefined
 }
 
-/**
- * What to tell the user when a request that moves money failed. Only valid for
- * requests sent with `postOnce`, which makes repeating them safe.
- */
+export function isOutcomeUnknown(error: unknown): boolean {
+  return error instanceof ApiError ? error.outcomeUnknown : error != null
+}
+
+/** Only true where pressing again repeats the same request, sent with `postOnce`. */
+export const OUTCOME_UNKNOWN =
+  'Belum ada jawaban yang jelas dari server, jadi belum pasti tersimpan atau tidak. Coba lagi dari sini: tidak akan tercatat dua kali. Kalau halaman ini ditutup, periksa riwayat transaksi dulu sebelum mencatatnya lagi.'
+
+/** What to tell the user when a request that moves money failed. */
 export function moneyErrorMessage(error: unknown, rejected: string): string {
-  const status = error instanceof ApiError ? error.status : 500
-  return status >= 500 || status === 408
-    ? 'Belum ada jawaban dari server. Coba lagi; tidak akan tercatat dua kali.'
-    : rejected
+  return isOutcomeUnknown(error) ? OUTCOME_UNKNOWN : rejected
 }

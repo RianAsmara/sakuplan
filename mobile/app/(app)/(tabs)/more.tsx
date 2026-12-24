@@ -92,7 +92,7 @@ export default function MoreScreen() {
             />
             <NavRow
               icon={<AiSuggestionIcon size={24} color={getTokenValue('$leluasaTeks', 'color')} />}
-              label="Rekomendasi AI"
+              label="Usulan anggaran"
               count={suggestions.data?.length}
               countColor="$leluasaTeks"
               onPress={() => router.push('/(app)/ai-review')}

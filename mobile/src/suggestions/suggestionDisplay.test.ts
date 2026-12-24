@@ -6,7 +6,7 @@ import {
 
 describe('suggestionKindLabel', () => {
   it('uses the labels from the design', () => {
-    expect(suggestionKindLabel('new')).toBe('Kategori baru')
+    expect(suggestionKindLabel('new')).toBe('Belum punya alokasi')
     expect(suggestionKindLabel('update')).toBe('Ubah alokasi')
   })
 })

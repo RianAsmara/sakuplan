@@ -119,8 +119,8 @@ export default function ProfileScreen() {
                   <YStack flex={1} gap="$1">
                     <Body>Izinkan rekomendasi AI</Body>
                     <Meta>
-                      AI hanya memberikan usulan. Perubahan anggaran tetap memerlukan
-                      persetujuanmu.
+                      Angka usulan dihitung dengan aturan tetap; AI hanya membantu menyusun
+                      penjelasannya. Perubahan anggaran tetap memerlukan persetujuanmu.
                     </Meta>
                   </YStack>
                   <Toggle accessibilityLabel="Izinkan rekomendasi AI" value={aiConsent} onValueChange={setAiConsent} />

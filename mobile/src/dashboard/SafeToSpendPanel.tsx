@@ -11,14 +11,14 @@ export function paydayLabel(days: number): string {
   return days === 1 ? 'Gajian besok' : `${days} hari lagi gajian`
 }
 
-/** The panel of Beranda: today's figure, and where the balance goes. */
+/** The panel of Beranda: the daily average until payday, and where the balance goes. */
 export function SafeToSpendPanel({
-  today,
+  daily,
   untilPayday,
   daysUntilPayday,
   breakdown,
 }: {
-  today: number
+  daily: number
   untilPayday: number
   daysUntilPayday: number
   breakdown: SafeToSpend | undefined
@@ -36,15 +36,15 @@ export function SafeToSpendPanel({
     >
       <YStack>
         <BodyS color="$terjagaTeks">
-          {short ? 'Kurang sampai gajian' : 'Aman dibelanjakan hari ini'}
+          {short ? 'Kurang sampai gajian' : 'Rata-rata aman per hari'}
         </BodyS>
         <Amount size="hero" color="$putih" marginTop={2}>
-          {formatRupiah(short ? -untilPayday : today)}
+          {formatRupiah(short ? -untilPayday : daily)}
         </Amount>
         <BodyS color="$terjagaTeks" marginTop={4}>
           {short
-            ? `Saldo belum menutup tagihan dan tabungan. ${paydayLabel(daysUntilPayday)}.`
-            : `${formatRupiah(untilPayday)} sampai gajian. ${paydayLabel(daysUntilPayday)}.`}
+            ? `Saldo lebih kecil dari uang yang harus disisihkan. ${paydayLabel(daysUntilPayday)}.`
+            : `${formatRupiah(untilPayday)} untuk semua hari sampai gajian. ${paydayLabel(daysUntilPayday)}.`}
         </BodyS>
       </YStack>
       {breakdown && !short && breakdown.liquid_balance > 0 ? <Split data={breakdown} /> : null}

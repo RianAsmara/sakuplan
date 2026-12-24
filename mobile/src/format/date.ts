@@ -70,6 +70,12 @@ export function fromDateOnly(value: string): Date {
   return new Date(year, month - 1, day)
 }
 
+/**
+ * A calendar date (YYYY-MM-DD) as an instant for the API, which reads the day in
+ * the user's timezone. Noon UTC is that same day everywhere from UTC-12 to UTC+11.
+ */
+export const noonUTC = (dateOnly: string) => `${dateOnly}T12:00:00Z`
+
 /** Whole calendar days from `from` to `to`; negative when `to` is earlier. */
 export function daysBetween(from: Date, to: Date): number {
   const utcDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())

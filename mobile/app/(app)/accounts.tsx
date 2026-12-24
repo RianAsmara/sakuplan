@@ -1,21 +1,30 @@
-import { useRouter } from 'expo-router'
+import { useState } from 'react'
 import { YStack } from 'tamagui'
+import { AddAccountCard } from '../../src/accounts/AddAccountCard'
 import { accountTypeLabel } from '../../src/accounts/accountTypeLabels'
 import { useAccountBalances } from '../../src/accounts/useAccountBalances'
 import { useAccounts } from '../../src/accounts/useAccounts'
 import { AppScreen } from '../../src/components/AppScreen'
-import { Amount, Body, LedgerRow, Meta } from '../../src/components/primitives'
+import { Amount, Body, ButtonLabel, LedgerRow, Meta, SecondaryButton } from '../../src/components/primitives'
 import { EmptyState, ErrorState, SkeletonRows } from '../../src/components/states'
 import { formatRupiah } from '../../src/format/money'
 
 export default function AccountsScreen() {
-  const router = useRouter()
+  const [adding, setAdding] = useState(false)
   const accounts = useAccounts()
   const list = accounts.data ?? []
   const balances = useAccountBalances(list.map((account) => account.id))
   // A balance that did not load is not zero, so neither is the total.
   const complete = list.every((account) => balances.balancesById.has(account.id))
   const total = [...balances.balancesById.values()].reduce((sum, value) => sum + value, 0)
+
+  if (adding) {
+    return (
+      <AppScreen title="Akun & saldo">
+        <AddAccountCard onClose={() => setAdding(false)} />
+      </AppScreen>
+    )
+  }
 
   return (
     <AppScreen title="Akun & saldo" gap="$5">
@@ -34,12 +43,12 @@ export default function AccountsScreen() {
           title="Belum ada akun"
           body="Tambahkan dompet, rekening, atau e-wallet untuk mulai mencatat."
           action="Tambah akun"
-          onAction={() => router.push('/(app)/(tabs)/transactions')}
+          onAction={() => setAdding(true)}
         />
       ) : (
         <>
           <YStack>
-            <Meta>Total saldo</Meta>
+            <Meta>Total saldo semua akun</Meta>
             <Amount size="xl">{formatRupiah(total)}</Amount>
           </YStack>
           <YStack>
@@ -57,6 +66,9 @@ export default function AccountsScreen() {
               </LedgerRow>
             ))}
           </YStack>
+          <SecondaryButton onPress={() => setAdding(true)}>
+            <ButtonLabel color="$terjagaTua">Tambah akun</ButtonLabel>
+          </SecondaryButton>
         </>
       )}
     </AppScreen>

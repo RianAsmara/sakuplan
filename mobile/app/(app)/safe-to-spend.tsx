@@ -1,4 +1,5 @@
 import { XStack, YStack } from 'tamagui'
+import { NoBillsNote } from '../../src/bills/NoBillsNote'
 import { useSafeToSpend } from '../../src/budgets/useSafeToSpend'
 import { AppScreen } from '../../src/components/AppScreen'
 import { Amount, Body, Meta } from '../../src/components/primitives'
@@ -32,21 +33,23 @@ export default function SafeToSpendScreen() {
       {data ? (
         <>
           <YStack>
-            <Meta>{data.until_payday < 0 ? 'Kurang sampai gajian' : 'Aman dibelanjakan hari ini'}</Meta>
+            <Meta>{data.until_payday < 0 ? 'Kurang sampai gajian' : 'Rata-rata aman per hari'}</Meta>
             <Amount size="xl" color={data.until_payday < 0 ? '$peringatan' : '$terjaga'}>
               {formatRupiah(data.until_payday < 0 ? -data.until_payday : data.daily)}
             </Amount>
             {data.until_payday < 0 ? null : (
               <Meta marginTop={2}>
-                {`${formatRupiah(data.until_payday)} dibagi ${data.days_remaining} hari, termasuk hari ini dan hari gajian.`}
+                {`${formatRupiah(data.until_payday)} dibagi ${data.days_remaining} hari, termasuk hari ini dan hari gajian. Ini rata-rata, bukan sisa jatah hari ini: belanja hari ini sudah mengurangi saldo.`}
               </Meta>
             )}
           </YStack>
 
+          <NoBillsNote />
+
           <YStack>
             <Line
               label="Saldo tersedia"
-              detail="Tunai, bank, dan e-wallet"
+              detail="Semua akun yang dihitung aman belanja"
               amount={formatRupiah(data.liquid_balance)}
             />
             <Line
@@ -56,12 +59,12 @@ export default function SafeToSpendScreen() {
             />
             <Line
               label="Sisa komitmen tabungan"
-              detail="Berkurang saat kamu mengisi target tabungan"
+              detail="Berkurang saat kamu menyetor ke target dari akun belanja"
               amount={formatRupiah(-data.remaining_savings_commitment)}
             />
             <Line
               label="Batas aman minimum"
-              detail="Cadangan yang kamu atur di profil"
+              detail="Dari profil atau anggaranmu, yang lebih besar"
               amount={formatRupiah(-data.minimum_buffer)}
             />
             <XStack

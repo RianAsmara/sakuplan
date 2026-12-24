@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { XStack, YStack } from 'tamagui'
 import { useAccounts } from '../accounts/useAccounts'
 import type { components } from '../api/client'
-import { moneyErrorMessage } from '../api/errors'
+import { OUTCOME_UNKNOWN } from '../api/errors'
 import { useCategories } from '../categories/useCategories'
+import { Choices } from '../components/Choices'
 import { ErrorBanner } from '../components/ErrorBanner'
 import {
+  Body,
   ButtonLabel,
-  Chip,
-  ChipLabel,
   FieldLabel,
   Meta,
   PrimaryButton,
@@ -19,7 +19,9 @@ import {
 import { RupiahInput } from '../components/RupiahInput'
 import { ErrorState } from '../components/states'
 import { TextField } from '../components/TextField'
+import { UnclearOutcome } from '../components/UnclearOutcome'
 import { daysAgo, toRFC3339 } from '../format/date'
+import { formatRupiah } from '../format/money'
 import { adjustmentReason, type AdjustmentDirection } from './adjustmentReason'
 import { useCreateTransaction } from './useCreateTransaction'
 
@@ -32,45 +34,11 @@ const TYPE_LABELS: Record<TransactionType, string> = {
   adjustment: 'Penyesuaian',
 }
 
-function Choices<T extends string>({
-  label,
-  id,
-  options,
-  value,
-  onChange,
-}: {
-  label: string
-  id: string
-  options: { value: T; label: string }[]
-  value: T | undefined
-  onChange: (value: T) => void
-}) {
-  return (
-    <YStack gap="$2">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <XStack gap="$2" flexWrap="wrap">
-        {options.map((option) => (
-          <Chip
-            key={option.value}
-            selected={value === option.value}
-            hitSlop={4}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: value === option.value }}
-            onPress={() => onChange(option.value)}
-          >
-            <ChipLabel selected={value === option.value}>{option.label}</ChipLabel>
-          </Chip>
-        ))}
-      </XStack>
-    </YStack>
-  )
-}
-
 export function TransactionForm({ onClose }: { onClose: () => void }) {
   const accounts = useAccounts()
   const [type, setType] = useState<TransactionType>('expense')
   const [chosenAccount, setAccountId] = useState<string>()
-  const [destinationId, setDestinationId] = useState<string>()
+  const [chosenDestination, setDestinationId] = useState<string>()
   const [chosenCategory, setCategoryId] = useState<string>()
   const [amount, setAmount] = useState(0)
   const [note, setNote] = useState('')
@@ -85,17 +53,25 @@ export function TransactionForm({ onClose }: { onClose: () => void }) {
   // A single option is chosen for the user.
   const categoryId = categoryList.length === 1 ? categoryList[0].id : chosenCategory
 
-  const spendable = accounts.data?.filter((account) => account.spendable) ?? []
-  const accountId = spendable.length === 1 ? spendable[0].id : chosenAccount
+  const allAccounts = accounts.data ?? []
+  // Expenses come from a spending account; money can be received, moved or corrected in any.
+  const options = type === 'expense' ? allAccounts.filter((account) => account.spendable) : allAccounts
+  const accountId =
+    options.length === 1 ? options[0].id : options.find((account) => account.id === chosenAccount)?.id
+  const destinations = allAccounts.filter((account) => account.id !== accountId)
+  const destination =
+    destinations.length === 1 && accountId
+      ? destinations[0]
+      : destinations.find((account) => account.id === chosenDestination)
   const types = (['expense', 'income', 'transfer', 'adjustment'] as const).filter(
-    (option) => option !== 'transfer' || spendable.length >= 2,
+    (option) => option !== 'transfer' || allAccounts.length >= 2,
   )
 
   const complete =
     !!accountId &&
     amount > 0 &&
     (!usesCategory || !!categoryId) &&
-    (type !== 'transfer' || (!!destinationId && destinationId !== accountId)) &&
+    (type !== 'transfer' || !!destination) &&
     (type !== 'adjustment' || adjustmentReason('increase', reason).length > 0)
   const canSubmit = complete && !createTransaction.isPending
 
@@ -105,7 +81,7 @@ export function TransactionForm({ onClose }: { onClose: () => void }) {
       {
         type,
         account_id: accountId,
-        destination_account_id: type === 'transfer' ? destinationId : undefined,
+        destination_account_id: type === 'transfer' ? destination?.id : undefined,
         category_id: usesCategory ? categoryId : undefined,
         amount,
         occurred_at: toRFC3339(day === 'today' ? new Date() : daysAgo(new Date(), 1)),
@@ -113,6 +89,22 @@ export function TransactionForm({ onClose }: { onClose: () => void }) {
         reason: type === 'adjustment' ? adjustmentReason(direction, reason) : undefined,
       },
       { onSuccess: onClose },
+    )
+  }
+
+  if (createTransaction.unclear) {
+    const { type: sentType, amount: sentAmount } = createTransaction.unclear
+    return (
+      <YStack gap="$4">
+        <Body fontWeight="600">{`${TYPE_LABELS[sentType]} ${formatRupiah(sentAmount)}`}</Body>
+        <UnclearOutcome
+          onRetry={() => createTransaction.retry({ onSuccess: onClose })}
+          retrying={createTransaction.isPending}
+          onLeave={onClose}
+        >
+          {OUTCOME_UNKNOWN}
+        </UnclearOutcome>
+      </YStack>
     )
   }
 
@@ -163,24 +155,33 @@ export function TransactionForm({ onClose }: { onClose: () => void }) {
       <Choices
         id="tx-account"
         label={type === 'transfer' ? 'Dari akun' : 'Akun'}
-        options={spendable.map((account) => ({ value: account.id, label: account.name }))}
+        options={options.map((account) => ({ value: account.id, label: account.name }))}
         value={accountId}
         onChange={setAccountId}
       />
-      {spendable.length === 0 ? (
-        <Meta>Belum ada akun yang bisa dipakai belanja. Akun tabungan tidak bisa dipilih di sini.</Meta>
+      {accounts.data && options.length === 0 ? (
+        <Meta>
+          Belum ada akun yang bisa dipakai belanja. Untuk memakai uang tabungan, transfer dulu ke akun
+          belanja.
+        </Meta>
       ) : null}
 
       {type === 'transfer' ? (
-        <Choices
-          id="tx-destination"
-          label="Ke akun"
-          options={spendable
-            .filter((account) => account.id !== accountId)
-            .map((account) => ({ value: account.id, label: account.name }))}
-          value={destinationId}
-          onChange={setDestinationId}
-        />
+        <YStack gap="$2">
+          <Choices
+            id="tx-destination"
+            label="Ke akun"
+            options={destinations.map((account) => ({ value: account.id, label: account.name }))}
+            value={destination?.id}
+            onChange={setDestinationId}
+          />
+          {destination && !destination.spendable ? (
+            <Meta>
+              Uang di akun ini tidak dihitung aman belanja. Transfer tidak mengurangi sisa komitmen
+              tabungan; untuk itu, pakai Tambah dana di Target tabungan.
+            </Meta>
+          ) : null}
+        </YStack>
       ) : null}
 
       {usesCategory && categories.isError && !categories.data ? (
@@ -225,10 +226,7 @@ export function TransactionForm({ onClose }: { onClose: () => void }) {
 
       {createTransaction.isError ? (
         <ErrorBanner>
-          {moneyErrorMessage(
-            createTransaction.error,
-            'Transaksi belum tersimpan. Periksa isiannya, lalu coba lagi.',
-          )}
+          Transaksi belum tersimpan. Periksa isiannya, lalu coba lagi.
         </ErrorBanner>
       ) : null}
       <XStack gap="$2">

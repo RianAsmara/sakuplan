@@ -8,11 +8,13 @@ import { useCurrentUser } from '../../../src/auth/useCurrentUser'
 import { BillItem } from '../../../src/bills/BillItem'
 import { BillPaymentNotice } from '../../../src/bills/BillPaymentNotice'
 import { billStatus } from '../../../src/bills/billStatus'
+import { NoBillsNote } from '../../../src/bills/NoBillsNote'
 import { useBills } from '../../../src/bills/useBills'
 import { usePayBill } from '../../../src/bills/usePayBill'
-import { budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
+import { budgetPeriodLabel, budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
 import { useSafeToSpend } from '../../../src/budgets/useSafeToSpend'
+import { FigureNotices } from '../../../src/components/FigureNotices'
 import { ProgressBar } from '../../../src/components/ProgressBar'
 import {
   Amount,
@@ -26,6 +28,7 @@ import {
 import { ErrorState, SkeletonRows } from '../../../src/components/states'
 import { SafeToSpendPanel } from '../../../src/dashboard/SafeToSpendPanel'
 import { useDashboard } from '../../../src/dashboard/useDashboard'
+import { formatMonthYearID } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { NotificationIcon } from '../../../src/icons/src'
 import { useUnreadCount } from '../../../src/notifications/useUnreadCount'
@@ -33,6 +36,7 @@ import { currentMonthRange } from '../../../src/reports/monthSeries'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
 import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
+import { useToday } from '../../../src/time/today'
 
 export default function HomeScreen() {
   const focused = useIsFocused()
@@ -58,7 +62,7 @@ export default function HomeScreen() {
           <TopRow />
           {data ? (
             <SafeToSpendPanel
-              today={data.safe_to_spend_today}
+              daily={data.safe_to_spend_today}
               untilPayday={data.safe_to_spend_until_payday}
               daysUntilPayday={data.days_until_payday}
               breakdown={safeToSpend.data}
@@ -69,9 +73,11 @@ export default function HomeScreen() {
         </YStack>
 
         <Screen gap="$7" paddingTop={24}>
+          <FigureNotices />
           {data ? (
             <>
               <DueBills />
+              <NoBillsNote />
               <OverBudget />
               <MonthSummary balance={data.liquid_balance} />
               <TopGoal goals={data.goals} />
@@ -159,18 +165,13 @@ function TopRow() {
 function DueBills() {
   const bills = useBills()
   const payment = usePayBill()
-  const now = new Date()
+  const now = useToday()
   const due = (bills.data ?? [])
     .map((bill) => ({ bill, status: billStatus(bill.next_due_date, now) }))
     .filter(({ status }) => status.needsAttention)
     .sort((a, b) => (a.bill.next_due_date ?? '').localeCompare(b.bill.next_due_date ?? ''))
 
-  if (bills.isError && !bills.data) {
-    return (
-      <ErrorState what="tagihan" onRetry={() => void bills.refetch()} retrying={bills.isFetching} />
-    )
-  }
-  if (due.length === 0 && !payment.lastPaid && !payment.payError) return null
+  if (due.length === 0 && !payment.lastPaid && !payment.payError && !payment.unclearName) return null
 
   return (
     <YStack gap="$2">
@@ -182,7 +183,7 @@ function DueBills() {
           bill={bill}
           status={status}
           paying={payment.payingId === bill.id}
-          disabled={payment.payingId !== null}
+          disabled={payment.busy}
           onPay={() => payment.pay(bill)}
         />
       ))}
@@ -193,8 +194,18 @@ function DueBills() {
 function OverBudget() {
   const router = useRouter()
   const activeBudget = useActiveBudget()
-  const cashFlow = useCashFlowReport(budgetPeriodRange(activeBudget.data, new Date()))
+  const cashFlow = useCashFlowReport(budgetPeriodRange(activeBudget.data, useToday()))
   const over = (cashFlow.data?.budget_vs_actual ?? []).filter((line) => line.actual > line.budgeted)
+  const failed = [activeBudget, cashFlow].filter((query) => query.isError && query.data === undefined)
+  if (failed.length > 0 && activeBudget.data !== null) {
+    return (
+      <ErrorState
+        what="pemakaian anggaran"
+        onRetry={() => failed.forEach((query) => void query.refetch())}
+        retrying={failed.some((query) => query.isFetching)}
+      />
+    )
+  }
   if (!activeBudget.data || over.length === 0) return null
 
   return (
@@ -220,7 +231,7 @@ function OverBudget() {
 function MonthSummary({ balance }: { balance: number }) {
   const router = useRouter()
   // Not `budget_used`: that covers the active budget only, and is 0 without one.
-  const month = useCashFlowReport(currentMonthRange(new Date()))
+  const month = useCashFlowReport(currentMonthRange(useToday()))
   return (
     <YStack>
       <LinkRow
@@ -268,10 +279,23 @@ function TopGoal({ goals }: { goals: Dashboard['goals'] }) {
 
 function TopCategories({ categories }: { categories: Dashboard['top_categories'] }) {
   const top = [...categories].sort((a, b) => b.amount - a.amount).slice(0, 3)
+  const today = useToday()
+  const { data: budget, isError } = useActiveBudget()
   if (top.length === 0) return null
+  // The API counts the active budget's period, or the calendar month without one.
+  const period = budget
+    ? `Periode anggaran ${budgetPeriodLabel(budget)}`
+    : budget === null
+      ? `Bulan ${formatMonthYearID(today)}`
+      : isError
+        ? 'Periodenya belum bisa dimuat'
+        : null
   return (
     <YStack gap="$2">
-      <SectionHeading>Pengeluaran terbesar bulan ini</SectionHeading>
+      <YStack>
+        <SectionHeading>Pengeluaran terbesar</SectionHeading>
+        {period ? <Meta>{period}</Meta> : null}
+      </YStack>
       <YStack>
         {top.map((category) => (
           <LedgerRow key={category.category_id} pv={14} gap="$3">
@@ -292,8 +316,8 @@ function Suggestions() {
   if (count === 0) return null
   return (
     <LinkRow
-      title={`${count} rekomendasi anggaran`}
-      detail="Dari AI, menunggu keputusanmu"
+      title={`${count} usulan anggaran`}
+      detail="Dihitung dari catatanmu, menunggu keputusanmu"
       onPress={() => router.push('/(app)/ai-review')}
     />
   )

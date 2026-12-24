@@ -1,63 +1,89 @@
 import { isAxiosError } from 'axios'
-import { useAuthStore } from '../auth/store'
 import { api } from './client'
+import { ApiError, errorBody, statusFromError } from './errors'
 import { generateIdempotencyKey } from './idempotencyKey'
+import { useUnresolvedRequests } from './unresolvedRequests'
 
 interface Attempt {
   key: string
   body: unknown
-  startedAt: number
+  /** An earlier try got no clear answer, so it may have been saved. */
+  unclear: boolean
   inFlight: Promise<unknown> | null
 }
 
-/** After this long, the same input is a new request rather than a retry. */
-const RETRY_WINDOW_MS = 10 * 60_000
-
-const attempts = new Map<string, Attempt>()
+/** The money requests of one open form that have no clear answer yet. */
+export type Attempts = Map<string, Attempt>
 
 /**
- * Posts something that moves money, at most once.
+ * Posts something that moves money, at most once for as long as `attempts` lives.
  *
  * When the connection drops, the app cannot know whether the server saved the
  * request. Sending it again with the same Idempotency-Key and the same body is
  * safe; a new key would record it twice. So an attempt without a clear answer is
- * remembered, and the next call with the same `identity` repeats it exactly.
+ * repeated exactly, however late, even when `body` has changed since.
  *
- * `identity` is what makes two submissions the same to the user. Leave out values
- * that differ on each press, such as the current time.
+ * `attempts` belongs to one open form: what is entered in a form opened later is
+ * another request, also when it looks the same. `identity` separates the
+ * requests of one form.
  */
-export function postOnce<T>(url: string, body: unknown, identity: unknown = body): Promise<T> {
-  const id = JSON.stringify([useAuthStore.getState().sessionEpoch, url, identity])
-  const now = Date.now()
-  let attempt = attempts.get(id)
-  if (!attempt || (!attempt.inFlight && now - attempt.startedAt > RETRY_WINDOW_MS)) {
-    attempt = { key: generateIdempotencyKey(), body, startedAt: now, inFlight: null }
-    attempts.set(id, attempt)
+export function postOnce<T>(
+  attempts: Attempts,
+  url: string,
+  body: unknown,
+  identity: string = url,
+): Promise<T> {
+  let attempt = attempts.get(identity)
+  if (!attempt) {
+    attempt = { key: generateIdempotencyKey(), body, unclear: false, inFlight: null }
+    attempts.set(identity, attempt)
   }
-  attempt.inFlight ??= send<T>(id, attempt, url)
+  attempt.inFlight ??= send<T>(attempts, identity, attempt, url)
   return attempt.inFlight as Promise<T>
 }
 
-async function send<T>(id: string, attempt: Attempt, url: string): Promise<T> {
+async function send<T>(attempts: Attempts, identity: string, attempt: Attempt, url: string): Promise<T> {
+  const forget = () => {
+    if (attempts.get(identity) === attempt) attempts.delete(identity)
+  }
   try {
     const { data } = await api.post<T>(url, attempt.body, {
       headers: { 'Idempotency-Key': attempt.key },
     })
-    attempts.delete(id)
+    forget()
+    useUnresolvedRequests.getState().resolve(attempt.key)
     return data
   } catch (error) {
-    if (wasRejected(error)) attempts.delete(id)
-    throw error
+    attempt.unclear = !provesNotSaved(error, attempt.unclear)
+    if (!attempt.unclear) forget()
+    const failure = new ApiError('money_request_failed', statusFromError(error), errorBody(error))
+    failure.outcomeUnknown = attempt.unclear
+    throw failure
   } finally {
     attempt.inFlight = null
   }
 }
 
 /**
- * The server answered and saved nothing. No answer or a 5xx proves neither, and
- * a 409 can mean that the first try is still being saved.
+ * The server answered and saved nothing. No answer or a 5xx proves neither.
+ *
+ * After an unclear try there is one more question: a refusal at the door (401,
+ * 403, 429) says nothing about the earlier try, and a 409 can mean that it is
+ * still being saved.
  */
-function wasRejected(error: unknown): boolean {
+function provesNotSaved(error: unknown, unclearBefore: boolean): boolean {
   const status = isAxiosError(error) ? error.response?.status : undefined
-  return status !== undefined && status >= 400 && status < 500 && ![408, 409].includes(status)
+  if (status === undefined || status < 400 || status >= 500 || status === 408) return false
+  return !unclearBefore || ![401, 403, 409, 429].includes(status)
+}
+
+/**
+ * Call when the form of `attempts` goes away. Nothing can repeat its requests
+ * after that, so the app warns the user to look at the history first.
+ */
+export function leaveAttempts(attempts: Attempts) {
+  const keys = [...attempts.values()]
+    .filter((attempt) => attempt.unclear || attempt.inFlight)
+    .map((attempt) => attempt.key)
+  if (keys.length > 0) useUnresolvedRequests.getState().add(keys)
 }

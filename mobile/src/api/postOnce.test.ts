@@ -1,68 +1,95 @@
-import { AxiosError } from 'axios'
-import { useAuthStore } from '../auth/store'
+import { failure } from '../testing/renderScreen'
 import { api } from './client'
-import { postOnce } from './postOnce'
+import { leaveAttempts, postOnce, type Attempts } from './postOnce'
+import { useUnresolvedRequests } from './unresolvedRequests'
 
 jest.mock('./client', () => ({ api: { post: jest.fn() } }))
 let mockKeys = 0
 jest.mock('./idempotencyKey', () => ({ generateIdempotencyKey: () => `key-${++mockKeys}` }))
 
 const post = api.post as jest.Mock
-const failWith = (status?: number) =>
-  new AxiosError('failed', undefined, undefined, undefined, status ? ({ status } as never) : undefined)
 const sent = () => post.mock.calls.map(([, body, config]) => [body, config.headers['Idempotency-Key']])
+const keys = () => sent().map(([, key]) => key)
+const coffee = { amount: 20_000, note: 'kopi' }
 
 describe('postOnce', () => {
-  let coffee: { amount: number; note: string }
+  let form: Attempts
+  const press = (body: unknown = coffee, attempts = form) =>
+    postOnce(attempts, '/tx', body).catch((error) => error)
 
   beforeEach(() => {
     post.mockReset()
-    // A session of its own, so no attempt carries over from another test.
-    useAuthStore.getState().clearSession()
-    coffee = { amount: 20_000, note: 'kopi' }
+    useUnresolvedRequests.getState().dismiss()
+    form = new Map()
   })
+  afterEach(() => jest.restoreAllMocks())
 
-  it.each([undefined, 500, 503, 408, 409])(
+  it.each([undefined, 500, 503, 408])(
     'repeats the same key and body when the outcome is unknown (%s)',
     async (status) => {
-      post.mockRejectedValueOnce(failWith(status)).mockResolvedValueOnce({ data: 'saved' })
-
-      await expect(postOnce('/tx', { ...coffee, at: '10:00' }, coffee)).rejects.toBeDefined()
-      await expect(postOnce('/tx', { ...coffee, at: '10:01' }, coffee)).resolves.toBe('saved')
-
-      const [first, second] = sent()
-      expect(second).toEqual(first)
+      post.mockRejectedValueOnce(failure(status)).mockResolvedValueOnce({ data: 'saved' })
+      expect(await press({ ...coffee, at: '10:00' })).toMatchObject({ outcomeUnknown: true })
+      expect(await press({ ...coffee, at: '10:01' })).toBe('saved')
+      expect(sent()[1]).toEqual(sent()[0])
     },
   )
 
+  it('keeps the key however late the retry is', async () => {
+    post.mockRejectedValue(failure())
+    await press()
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 26 * 3_600_000)
+    await press()
+    expect(keys()[1]).toBe(keys()[0])
+  })
+
+  it('does not swallow the same purchase entered in another form', async () => {
+    post.mockRejectedValueOnce(failure()).mockResolvedValueOnce({ data: 'second coffee' })
+    await press()
+    expect(await press(coffee, new Map())).toBe('second coffee')
+    expect(keys()[1]).not.toBe(keys()[0])
+  })
+
+  it.each([401, 403, 409, 429])('does not take a %s for an answer about an earlier try', async (status) => {
+    post.mockRejectedValueOnce(failure()).mockRejectedValueOnce(failure(status)).mockResolvedValueOnce({ data: 'saved' })
+    await press()
+    expect(await press()).toMatchObject({ status, outcomeUnknown: true })
+    await press()
+    expect(new Set(keys()).size).toBe(1)
+  })
+
   it('sends a double press once', async () => {
     post.mockResolvedValue({ data: 'saved' })
-    await Promise.all([postOnce('/tx', coffee), postOnce('/tx', coffee)])
+    await Promise.all([press(), press()])
     expect(post).toHaveBeenCalledTimes(1)
   })
 
   it.each([
     ['after a success', () => post.mockResolvedValueOnce({ data: 'saved' })],
-    ['after the server rejected the request', () => post.mockRejectedValueOnce(failWith(400))],
+    ['after the server rejected the request', () => post.mockRejectedValueOnce(failure(400))],
+    ['after a conflict on the first try', () => post.mockRejectedValueOnce(failure(409))],
   ])('uses a new key %s', async (_name, arrange) => {
     arrange()
     post.mockResolvedValueOnce({ data: 'saved' })
-    await postOnce('/tx', coffee).catch(() => undefined)
-    await postOnce('/tx', coffee)
-    const [first, second] = sent()
-    expect(second[1]).not.toBe(first[1])
+    await press()
+    await press()
+    expect(keys()[1]).not.toBe(keys()[0])
   })
 
-  it('uses a new key for a different amount, a later day and another user', async () => {
-    post.mockRejectedValue(failWith())
-    const press = (body: unknown) => postOnce('/tx', body).catch(() => undefined)
-    await press(coffee)
-    await press({ ...coffee, amount: 25_000 })
-    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 3_600_000)
-    await press(coffee)
-    useAuthStore.getState().clearSession()
-    await press(coffee)
-    jest.restoreAllMocks()
-    expect(new Set(sent().map(([, key]) => key)).size).toBe(4)
+  it('warns about a request left without an answer, until the answer arrives', async () => {
+    let arrive = (_: unknown) => {}
+    post.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)))
+    const pending = press()
+    leaveAttempts(form)
+    expect(useUnresolvedRequests.getState().keys).toHaveLength(1)
+    arrive({ data: 'saved' })
+    await pending
+    expect(useUnresolvedRequests.getState().keys).toHaveLength(0)
+  })
+
+  it('does not warn when everything was answered', async () => {
+    post.mockRejectedValueOnce(failure(400))
+    await press()
+    leaveAttempts(form)
+    expect(useUnresolvedRequests.getState().keys).toHaveLength(0)
   })
 })

@@ -3,7 +3,7 @@ import type { components } from '../api/client'
 type BudgetSuggestion = components['schemas']['BudgetSuggestion']
 
 export function suggestionKindLabel(kind: BudgetSuggestion['kind']): string {
-  return kind === 'new' ? 'Kategori baru' : 'Ubah alokasi'
+  return kind === 'new' ? 'Belum punya alokasi' : 'Ubah alokasi'
 }
 
 /** Count for the Beranda banner and the Anggaran action: hidden (0) without AI consent. */

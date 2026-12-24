@@ -10,12 +10,13 @@ import { formatRupiah } from '../../../src/format/money'
 import { CashFlowChart } from '../../../src/reports/CashFlowChart'
 import { currentMonthRange, monthSeries, trailingMonthsRange } from '../../../src/reports/monthSeries'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
+import { useToday } from '../../../src/time/today'
 
 const CHART_MONTHS = 6
 
 export default function ReportsScreen() {
   const router = useRouter()
-  const now = new Date()
+  const now = useToday()
   const history = useCashFlowReport({ ...trailingMonthsRange(now, CHART_MONTHS), groupBy: 'month' })
   // The history call's category_breakdown covers all six months; the footer
   // totals and the category list are about the current month only.

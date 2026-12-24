@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { XStack, YStack } from "tamagui";
 import type { components } from "../api/client";
-import { ApiError, moneyErrorMessage } from "../api/errors";
+import { ApiError, OUTCOME_UNKNOWN } from "../api/errors";
 import { CategoryIcon } from "../categories/CategoryIcon";
 import {
   Amount,
@@ -14,9 +14,15 @@ import {
 } from "../components/primitives";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { TextField } from "../components/TextField";
+import { UnclearOutcome } from "../components/UnclearOutcome";
 import { formatDateID } from "../format/date";
 import { TransactionsIcon } from "../icons/src";
-import { formatSignedRupiah, transactionTypeMeta } from "./transactionDisplay";
+import {
+  balanceEffect,
+  formatSignedRupiah,
+  transactionTitle,
+  transactionTypeMeta,
+} from "./transactionDisplay";
 import { useReverseTransaction } from "./useReverseTransaction";
 
 type Transaction = components["schemas"]["Transaction"];
@@ -44,7 +50,12 @@ export function TransactionListItem({
     : undefined;
   const categoryName = category?.name;
   const accountName = accountsById.get(transaction.entries[0]?.account_id)?.name;
-  const metaLine = [formatDateID(transaction.occurred_at), categoryName, accountName]
+  const metaLine = [
+    formatDateID(transaction.occurred_at),
+    balanceEffect(transaction),
+    categoryName,
+    accountName,
+  ]
     .filter(Boolean)
     .join(", ");
   const canReverse =
@@ -67,18 +78,31 @@ export function TransactionListItem({
           {category ? <CategoryIcon icon={category.icon} size={24} /> : <TransactionsIcon size={24} />}
         </YStack>
         <YStack flex={1} gap="$0.5">
-          <Body>{transaction.note?.trim() || meta.label}</Body>
+          <Body>{transactionTitle(transaction)}</Body>
           <Meta>{transaction.reversed_by_id ? `${metaLine}, dibatalkan` : metaLine}</Meta>
         </YStack>
         <Amount
           color={transaction.reversed_by_id ? "$kulit" : meta.color}
           textDecorationLine={transaction.reversed_by_id ? "line-through" : "none"}
         >
-          {formatSignedRupiah(transaction.type, transaction.amount)}
+          {formatSignedRupiah(transaction)}
         </Amount>
       </LedgerRow>
 
-      {canReverse && showReversalForm ? (
+      {canReverse && reverseTransaction.unclear && !isConflict ? (
+        <YStack paddingBottom="$4">
+          <UnclearOutcome
+            onRetry={() => reverseTransaction.retry()}
+            retrying={reverseTransaction.isPending}
+            onLeave={() => {
+              reverseTransaction.giveUp();
+              setShowReversalForm(false);
+            }}
+          >
+            {OUTCOME_UNKNOWN}
+          </UnclearOutcome>
+        </YStack>
+      ) : canReverse && showReversalForm ? (
         <YStack gap="$3" paddingBottom="$4">
           <TextField
             placeholder="Alasan pembatalan"
@@ -89,9 +113,7 @@ export function TransactionListItem({
           {isConflict ? (
             <ErrorBanner>Transaksi ini sudah pernah dibatalkan.</ErrorBanner>
           ) : reverseTransaction.isError ? (
-            <ErrorBanner>
-              {moneyErrorMessage(reverseTransaction.error, "Transaksi belum dibatalkan. Coba lagi.")}
-            </ErrorBanner>
+            <ErrorBanner>Transaksi belum dibatalkan. Coba lagi.</ErrorBanner>
           ) : null}
           <XStack gap="$2">
             <PrimaryButton

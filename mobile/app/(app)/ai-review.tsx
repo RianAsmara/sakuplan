@@ -94,8 +94,11 @@ export default function AiReviewScreen() {
   }
 
   return (
-    <AppScreen title="Rekomendasi AI" gap="$4" paddingTop={8}>
-      <Meta>Anggaran hanya berubah kalau kamu menerapkan usulannya.</Meta>
+    <AppScreen title="Usulan anggaran" gap="$4" paddingTop={8}>
+      <Meta>
+        Angkanya dihitung dengan aturan tetap dari catatanmu. AI paling jauh hanya menyusun kalimat
+        penjelasannya. Anggaran hanya berubah kalau kamu menerapkan usulannya.
+      </Meta>
       {errorMessage ? <ErrorBanner>{errorMessage}</ErrorBanner> : null}
       {suggestions.isLoading ? (
         <SkeletonRows rows={3} />
@@ -126,7 +129,7 @@ export default function AiReviewScreen() {
         />
       ) : (
         <EmptyState
-          title="Tidak ada rekomendasi baru"
+          title="Tidak ada usulan baru"
           body="Usulan muncul di sini kalau ada yang bisa disesuaikan di anggaranmu."
         />
       )}

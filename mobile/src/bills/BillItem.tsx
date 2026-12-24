@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { XStack, YStack } from 'tamagui'
 import { Amount, Body, ButtonLabel, Meta, SecondaryButton } from '../components/primitives'
 import { formatRupiah } from '../format/money'
@@ -13,12 +14,14 @@ export function BillItem({
   paying,
   disabled,
   onPay,
+  children,
 }: {
   bill: Bill
   status: BillStatus
   paying: boolean
   disabled: boolean
   onPay: () => void
+  children?: ReactNode
 }) {
   return (
     <YStack gap="$3" paddingVertical={14} borderTopWidth={1} borderTopColor="$hairline">
@@ -39,6 +42,7 @@ export function BillItem({
           <ButtonLabel color="$terjagaTua">{paying ? 'Menandai...' : 'Tandai lunas'}</ButtonLabel>
         </SecondaryButton>
       ) : null}
+      {children}
     </YStack>
   )
 }

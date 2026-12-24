@@ -9,6 +9,7 @@ import tamaguiConfig from '../tamagui.config'
 import { clearCacheOnUserChange } from '../src/auth/clearCacheOnUserChange'
 import { useAuthStore } from '../src/auth/store'
 import { useHydrateSession } from '../src/auth/useHydrateSession'
+import { useFreshFigures } from '../src/time/useFreshFigures'
 import { useAppFontsReady } from '../src/theme/fonts'
 
 /** On a slow connection, show a spinner rather than a splash that looks frozen. */
@@ -21,6 +22,7 @@ clearCacheOnUserChange(queryClient)
 
 export default function RootLayout() {
   useHydrateSession()
+  useFreshFigures(queryClient)
   const fontsReady = useAppFontsReady()
   const isHydrating = useAuthStore((state) => state.isHydrating)
   const ready = fontsReady && !isHydrating

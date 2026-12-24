@@ -9,8 +9,8 @@ import {
   allocationToSave,
   formatAllocationInput,
 } from '../../../src/budgets/allocationEdit'
-import { computeUnallocated } from '../../../src/budgets/budgetMath'
-import { budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
+import { computeUnallocated, sumAllocations } from '../../../src/budgets/budgetMath'
+import { budgetPeriodLabel, budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { riskLevelMeta } from '../../../src/budgets/riskLevel'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
 import { shortfallOf, useCreateAndActivateBudget } from '../../../src/budgets/useCreateAndActivateBudget'
@@ -37,16 +37,16 @@ import {
 import { EmptyState, ErrorState, SkeletonRows } from '../../../src/components/states'
 import { RupiahInput } from '../../../src/components/RupiahInput'
 import { TextField } from '../../../src/components/TextField'
-import { endOfMonth, formatDateID, fromDateOnly, startOfMonth, toDateOnly } from '../../../src/format/date'
+import { endOfMonth, noonUTC, startOfMonth, toDateOnly } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
 import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
+import { useToday } from '../../../src/time/today'
 
 type RecommendationMode = components['schemas']['RecommendationRequest']['mode']
 
-/** Noon UTC is the same calendar day in the user's timezone. */
-const toBudgetDate = (date: Date) => `${toDateOnly(date)}T12:00:00Z`
+const toBudgetDate = (date: Date) => noonUTC(toDateOnly(date))
 
 const MODE_LABELS: Record<RecommendationMode, string> = {
   conservative: 'Konservatif',
@@ -159,7 +159,12 @@ function Row({ label, amount, strong }: { label: string; amount: number; strong?
 function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }) {
   const [step, setStep] = useState<'basics' | 'allocate' | 'review'>('basics')
   const [expectedIncome, setExpectedIncome] = useState(0)
-  const [savingsCommitment, setSavingsCommitment] = useState(0)
+  const [typedSavings, setTypedSavings] = useState(0)
+  // Only used while the user has typed no savings of their own.
+  const [suggestedSavings, setSuggestedSavings] = useState(0)
+  const savingsCommitment = typedSavings > 0 ? typedSavings : suggestedSavings
+  // From the API. Every way out of the first step sets it.
+  const [fixedBills, setFixedBills] = useState(0)
   const [minimumBuffer, setMinimumBuffer] = useState(minimumBufferDefault)
   const [mode, setMode] = useState<RecommendationMode>('balanced')
   const [allocations, setAllocations] = useState<Record<string, number>>({})
@@ -171,26 +176,33 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
   const recommend = useCreateBudgetRecommendation()
   const createAndActivate = useCreateAndActivateBudget()
 
-  const unallocated = computeUnallocated(expectedIncome, savingsCommitment, minimumBuffer, allocations)
+  const unallocated = computeUnallocated({
+    expectedIncome,
+    fixedBills,
+    savingsCommitment,
+    minimumBuffer,
+    allocations,
+  })
   const shortfall = shortfallOf(createAndActivate.error)
   const isConflict =
     createAndActivate.error instanceof ApiError && createAndActivate.error.status === 409
 
-  function handleGetRecommendation() {
+  /** Bills come from the API either way; `useSuggestion` decides about the rest. */
+  function startAllocating(useSuggestion: boolean) {
     recommend.mutate(
       {
         expected_income: expectedIncome,
         debt_payments: 0,
         minimum_buffer: minimumBuffer,
-        requested_savings: savingsCommitment,
+        requested_savings: typedSavings,
         mode,
       },
       {
         onSuccess: (data) => {
-          setAllocations(data.allocations)
-          setSavingsCommitment(data.savings_commitment)
-          setMinimumBuffer(data.minimum_buffer)
-          setUsedRecommendation(true)
+          setFixedBills(data.fixed_bills)
+          setSuggestedSavings(useSuggestion ? data.savings_commitment : 0)
+          if (useSuggestion) setAllocations(data.allocations)
+          setUsedRecommendation(useSuggestion)
           setStep('allocate')
         },
       },
@@ -234,8 +246,8 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
           <FieldLabel htmlFor="budget-savings">Mau ditabung (Rp)</FieldLabel>
           <RupiahInput
             id="budget-savings"
-            value={savingsCommitment}
-            onChangeValue={setSavingsCommitment}
+            value={typedSavings}
+            onChangeValue={setTypedSavings}
           />
         </YStack>
         <YStack gap="$1">
@@ -262,22 +274,24 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
           </XStack>
         </YStack>
         {recommend.isError ? (
-          <ErrorBanner>Saran belum bisa dihitung. Coba lagi, atau isi sendiri.</ErrorBanner>
+          <ErrorBanner>
+            Tagihan bulan ini belum bisa dimuat, jadi sisa uangmu belum bisa dihitung. Coba lagi.
+          </ErrorBanner>
         ) : null}
         <YStack gap="$2">
           <PrimaryButton
             disabled={!ready || recommend.isPending}
             opacity={ready && !recommend.isPending ? 1 : 0.5}
-            onPress={handleGetRecommendation}
+            onPress={() => startAllocating(true)}
           >
             <ButtonLabel color="$putih">
               {recommend.isPending ? 'Menghitung...' : 'Hitung saran alokasi'}
             </ButtonLabel>
           </PrimaryButton>
           <SecondaryButton
-            disabled={!ready}
-            opacity={ready ? 1 : 0.5}
-            onPress={() => setStep('allocate')}
+            disabled={!ready || recommend.isPending}
+            opacity={ready && !recommend.isPending ? 1 : 0.5}
+            onPress={() => startAllocating(false)}
           >
             <ButtonLabel color="$terjagaTua">Isi sendiri</ButtonLabel>
           </SecondaryButton>
@@ -286,11 +300,36 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
     )
   }
 
+  const recommendation = recommend.data
+  const mandatoryShortfall = recommendation?.warnings.includes('MANDATORY_OBLIGATIONS_EXCEED_INCOME')
+    ? -recommendation.unallocated
+    : 0
+  // Figures from a refused activation are newer than the ones loaded at the start.
+  const left = shortfall ? -shortfall.shortfall : unallocated
+  const plan = (
+    <YStack>
+      <Row label="Pemasukan" amount={expectedIncome} />
+      <Row label="Tagihan bulan ini" amount={-(shortfall?.fixed_bills ?? fixedBills)} />
+      <Row label="Ditabung" amount={-savingsCommitment} />
+      <Row label="Batas aman minimum" amount={-minimumBuffer} />
+      <Row label="Alokasi kategori" amount={-sumAllocations(allocations)} />
+      <Row label={left < 0 ? 'Kurang' : 'Belum dialokasikan'} amount={left} strong />
+    </YStack>
+  )
+
   if (step === 'allocate') {
     return (
       <YStack gap="$4">
-        {recommend.data && usedRecommendation ? (
-          <Meta>Saran sudah menyisihkan tagihan bulan ini. Ubah angkanya kalau perlu.</Meta>
+        {mandatoryShortfall > 0 ? (
+          <ErrorBanner>
+            {`Tagihan dan batas aman minimum sudah melebihi pemasukanmu sebesar ${formatRupiah(mandatoryShortfall)}, sebelum menabung dan belanja.`}
+          </ErrorBanner>
+        ) : usedRecommendation ? (
+          <Meta>
+            {typedSavings > 0 && recommendation && recommendation.savings_commitment !== typedSavings
+              ? `Saran tabungan ${formatRupiah(recommendation.savings_commitment)}; isianmu ${formatRupiah(typedSavings)} tetap dipakai.`
+              : 'Saran sudah menyisihkan tagihan bulan ini. Ubah angkanya kalau perlu.'}
+          </Meta>
         ) : null}
         {expenseCategories.isError && !expenseCategories.data ? (
           <ErrorState what="kategori" onRetry={() => void expenseCategories.refetch()} />
@@ -307,7 +346,7 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
             />
           </YStack>
         ))}
-        <Row label="Belum dialokasikan" amount={unallocated} strong />
+        {plan}
         <XStack gap="$2">
           <SecondaryButton flex={1} onPress={() => setStep('basics')}>
             <ButtonLabel color="$terjagaTua">Kembali</ButtonLabel>
@@ -320,21 +359,9 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
     )
   }
 
-  const allocated = expectedIncome - savingsCommitment - minimumBuffer - unallocated
   return (
     <YStack gap="$4">
-      <YStack>
-        <Row label="Pemasukan" amount={expectedIncome} />
-        {shortfall ? <Row label="Tagihan bulan ini" amount={-shortfall.fixed_bills} /> : null}
-        <Row label="Ditabung" amount={-savingsCommitment} />
-        <Row label="Batas aman minimum" amount={-minimumBuffer} />
-        <Row label="Alokasi kategori" amount={-allocated} />
-        <Row
-          label={shortfall ? 'Kurang' : 'Belum dialokasikan'}
-          amount={shortfall ? -shortfall.shortfall : unallocated}
-          strong
-        />
-      </YStack>
+      {plan}
       {shortfall ? (
         <ErrorBanner>
           {`Rencana ini lebih besar ${formatRupiah(shortfall.shortfall)} dari pemasukanmu. Kurangi alokasinya, atau tetap aktifkan kalau memang disengaja.`}
@@ -383,7 +410,7 @@ export default function BudgetsScreen() {
 
   const [creating, setCreating] = useState(false)
 
-  const cashFlow = useCashFlowReport(budgetPeriodRange(budget, new Date()))
+  const cashFlow = useCashFlowReport(budgetPeriodRange(budget, useToday()))
   const actualByCategory = useMemo(
     () => new Map((cashFlow.data?.budget_vs_actual ?? []).map((line) => [line.category_id, line.actual])),
     [cashFlow.data],
@@ -398,7 +425,7 @@ export default function BudgetsScreen() {
         <>
           <YStack>
             <Meta marginBottom="$2">
-              {`${formatDateID(fromDateOnly(budget.start_date).toISOString())} sampai ${formatDateID(fromDateOnly(budget.end_date).toISOString())}`}
+              {budgetPeriodLabel(budget)}
             </Meta>
             <Row label="Pemasukan" amount={budget.expected_income} />
             <Row label="Mau ditabung" amount={budget.savings_commitment} />
@@ -411,7 +438,7 @@ export default function BudgetsScreen() {
                 borderTopColor="$hairline"
               >
                 <YStack flex={1}>
-                  <Body>Aman per hari</Body>
+                  <Body>Rata-rata aman per hari</Body>
                   <Meta color={risk.color}>{risk.label}</Meta>
                 </YStack>
                 <Amount color={safeToSpend.data.daily < 0 ? '$peringatan' : '$tinta'}>
@@ -427,7 +454,7 @@ export default function BudgetsScreen() {
               onPress={() => router.push('/(app)/ai-review')}
             >
               <ButtonLabel color="$leluasaTeks">
-                {`Tinjau ${suggestionCount} rekomendasi AI`}
+                {`Tinjau ${suggestionCount} usulan anggaran`}
               </ButtonLabel>
             </SecondaryButton>
           ) : null}
