@@ -13,7 +13,7 @@ import (
 func TestMemoryKeepsItsOwnCopyOfAKey(t *testing.T) {
 	m := NewMemory(1, time.Minute)
 	buffer := []byte("10.0.0.1")
-	m.Take(unsafe.String(&buffer[0], len(buffer)), time.Time{})
+	m.Take(unsafe.String(&buffer[0], len(buffer)), time.Time{}) //nolint:gosec // what Fiber does
 	copy(buffer, "10.0.0.2")
 	if m.Take("10.0.0.1", time.Time{}) {
 		t.Error("the first address got a second attempt")

@@ -83,12 +83,12 @@ func (s *BudgetService) CreateDraft(ctx context.Context, userID string, in Creat
 // expected income it returns a domain.BudgetShortfallError, unless the user has
 // acknowledged the shortfall; the override is then audited (BUD-004).
 func (s *BudgetService) Activate(ctx context.Context, user domain.User, budgetID string, acknowledgeShortfall bool) (domain.BudgetPeriod, error) {
-	now, err := inUserTimezone(user, s.clock.Now())
-	if err != nil {
-		return domain.BudgetPeriod{}, err
+	now, zoneErr := inUserTimezone(user, s.clock.Now())
+	if zoneErr != nil {
+		return domain.BudgetPeriod{}, zoneErr
 	}
 	var out domain.BudgetPeriod
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	err := s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
 		b, err := s.repo.GetForUpdate(txctx, user.ID, budgetID)
 		if err != nil {
 			return err

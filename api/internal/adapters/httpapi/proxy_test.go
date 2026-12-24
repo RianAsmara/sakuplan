@@ -48,7 +48,7 @@ func TestLoginLimitBehindAProxy(t *testing.T) {
 			registerTestUser(t, server, "proxied@example.com")
 			login := func(lines []string, password string) int {
 				t.Helper()
-				req := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader(`{"email":"proxied@example.com","password":"`+password+`"}`))
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/auth/login", strings.NewReader(`{"email":"proxied@example.com","password":"`+password+`"}`))
 				req.Header.Set("Content-Type", "application/json")
 				req.Header[fiber.HeaderXForwardedFor] = lines
 				resp, err := server.App().Test(req)
@@ -80,7 +80,7 @@ func TestLoginLimitBehindAProxy(t *testing.T) {
 // guessing client from its limit of 100 across emails, nor use up theirs.
 func TestAddressLimitOverReusedConnections(t *testing.T) {
 	server, _ := newProxiedTestServer(proxiesAt(t, "127.0.0.1/32"))
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
