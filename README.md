@@ -49,7 +49,7 @@ SakuPlan is an Indonesia-first smart personal budgeting platform. This repositor
 
 ## Technology baseline
 
-- Go 1.26.5
+- Go 1.26.12
 - Fiber v3.4
 - PostgreSQL 17
 - pgx v5
