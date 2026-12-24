@@ -21,13 +21,19 @@ If a rule is missing or unclear, ask the product owner and record the answer und
 |---|---|
 | liquid | Opening balance plus entries of accounts that are spendable and not archived. Can be negative. |
 | unpaid_bills | Every unpaid occurrence of every active bill, from the day the bill was added through payday, both included. Overdue ones and one due today count. A bill unpaid for two months counts twice. |
-| remaining_savings | The larger of (a) and (b), never below zero. (a) Sum over active goals of `min(monthly_commitment - contributed this calendar month, target - contributed in total)`, each at least 0. (b) The active budget's savings commitment minus goal contributions inside the budget period. |
-| buffer | The larger of the profile's and the active budget's minimum buffer. |
+| remaining_savings | The larger of (a) and (b), never below zero. (a) For each active goal: what is left of this calendar month's commitment, plus the full commitment of every later calendar month that begins before payday, together at most `target - contributed in total`. (b) The budget's savings commitment minus contributions inside its period. Only contributions from spendable accounts reduce a commitment; every contribution counts towards the target. |
+| buffer | The larger of the profile's and the budget's minimum buffer. |
+| the budget | The active budget covering today. If there is none, the last active budget that ended since the last payday: it keeps its savings commitment and buffer until payday or until another budget covers today. |
 | payday | The next payday strictly after today. A day the month does not have moves to the month's last day. |
 | days_remaining | Calendar days from today through payday, both included. |
 | days_until_payday | `days_remaining - 1`. This is the figure for "N hari lagi gajian". |
 
 A negative result stays negative and has risk level `high`.
+
+**Late salary.** From payday on, the figure runs to the next payday, also when the salary is not recorded yet. It then
+comes out low, never high. While no income has been recorded since payday, the app asks the user to record it.
+Keeping the old period instead would say more is safe: balance 1,000,000 with a bill of 1,500,000 on the 1st would
+show 1,000,000 on the 25th, where the truth without a salary is -500,000.
 
 ### Worked example
 
@@ -36,7 +42,7 @@ never paid. Electricity 150,000 due on the 5th, added today. One goal: 500,000 a
 Profile buffer 250,000. No budget.
 
     unpaid_bills      = 300,000 (20 July) + 300,000 (20 August) + 150,000 (5 August) = 750,000
-    remaining_savings = 500,000 - 200,000 = 300,000
+    remaining_savings = 500,000 - 200,000 = 300,000   (September begins after payday)
     until_payday      = 4,000,000 - 750,000 - 300,000 - 250,000 = 2,700,000
     days_remaining    = 5..25 August = 21
     daily             = 2,700,000 / 21 = 128,571   (remainder 9 stays in until_payday)
@@ -60,10 +66,25 @@ end dates, due dates and report ranges are calendar dates, not instants.
 If the shortfall is above zero, warn with the figures and ask. The user may continue; record the override in the audit
 log. Bills count in full whether or not they are already paid, once per occurrence in the period.
 
+## Bills and categories
+
+A registered bill is reserved as a bill. Its payment does not count against its category's allocation: not in budget
+usage, not in budget warnings, not in budget versus actual. It does count as an expense in balances and reports.
+Example: rent 1,000,000 as a bill, allocation for Tempat Tinggal 581,818. After paying the rent, 0 is used.
+
+## Goals
+
+- Spending what a goal saved takes the money from the goal. The accounts were already debited when contributing.
+  Example: opening balance 1,000,000, contributed 800,000, item bought for 800,000 from the goal: 200,000 left.
+- A goal is behind when a full calendar month has ended with less contributed than its monthly commitment. Goals
+  without a commitment, and the month in which a goal was created, are not judged.
+
 ## Things that must hold for any data
 
 - Paying a reserved bill from a liquid account does not change `until_payday`.
-- Contributing to a goal from a liquid account, up to the remaining commitment, does not change `until_payday`.
+- Contributing to a goal from a liquid account, up to this month's remaining commitment, does not change `until_payday`.
+- Contributing from an account that is not spendable changes `until_payday` only by reaching the goal's target.
+- Midnight alone never raises `until_payday`, except by passing payday.
 - Doing something and reversing it brings back every figure.
 - A transfer between two liquid accounts changes no figure.
 - `daily * days_remaining` never exceeds a non-negative `until_payday`.
@@ -77,3 +98,10 @@ log. Bills count in full whether or not they are already paid, once per occurren
 | 2026-12-24 | Does payday itself count in days_remaining? | Yes. It leaves an allowance if the salary arrives late. |
 | 2026-12-24 | Does a plain transfer to a savings account reduce the savings commitment? | No. Only goal contributions do. |
 | 2026-12-24 | Obligations exceed income at activation? | Warn and let the user continue, with an audit event. |
+| 2026-12-24 | Salary not in by payday? | Figures run to the next payday; the app asks to record the salary. |
+| 2026-12-24 | Does paying a registered bill use up its category's allocation? | No. |
+| 2026-12-24 | Buying what a goal saved for? | Taken from the goal. |
+| 2026-12-24 | Contribution from a savings account? | Counts for the target, not for the commitment. |
+| 2026-12-24 | Commitments of the next month before payday? | Reserved. |
+| 2026-12-24 | Budget ends before payday? | Its unmet savings and buffer stay reserved until payday or the next budget. |
+| 2026-12-24 | When is a goal behind? | After a full month below its commitment. |
