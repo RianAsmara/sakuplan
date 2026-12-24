@@ -13,8 +13,10 @@ import (
 
 // NewWorker builds the background-job process. Its stop timeout covers a full
 // job lease, so a running job can always finish.
-func NewWorker() *fx.App {
-	return fx.New(
+func NewWorker() *fx.App { return fx.New(worker()) }
+
+func worker() fx.Option {
+	return fx.Options(
 		coreProviders(),
 		fx.Provide(newJobRunner),
 		fx.StopTimeout(application.JobLease+15*time.Second),
@@ -23,11 +25,16 @@ func NewWorker() *fx.App {
 }
 
 // newJobRunner registers every job kind and the periodic ones.
-func newJobRunner(jobs domain.JobRepository, clock ports.Clock, ids ports.IDGenerator, logger *slog.Logger, deletion *application.AccountDeletionService) *application.JobRunner {
+func newJobRunner(jobs domain.JobRepository, clock ports.Clock, ids ports.IDGenerator, logger *slog.Logger, deletion *application.AccountDeletionService, notifications *application.NotificationService) *application.JobRunner {
 	handlers := map[string]application.JobHandler{
 		domain.JobAccountDeletion: deletion.HandleJob,
+		domain.JobNotificationScan: func(ctx context.Context, _ domain.Job) error {
+			return notifications.ScanAll(ctx, clock.Now())
+		},
 	}
-	periodic := []application.PeriodicJob{}
+	// Every scan covers all current reminders and creates each one only once, so
+	// a scan that fails is made up for by the next.
+	periodic := []application.PeriodicJob{{Kind: domain.JobNotificationScan, Every: time.Hour, MaxAttempts: 3}}
 	return application.NewJobRunner(jobs, clock, ids, logger, handlers, periodic)
 }
 

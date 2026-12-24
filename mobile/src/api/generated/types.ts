@@ -397,6 +397,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description The period may last at most 366 days, first and last day included. */
         post: operations["createBudgetDraft"];
         delete?: never;
         options?: never;
@@ -450,7 +451,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets one expense category's allocation, adding it when absent. Allowed on draft and active budgets. Runs the budget activation validators (BUD-004). */
+        /** @description Sets one expense category's allocation, adding it when absent. Allowed on draft and active budgets. Rejected when allocations, savings commitment and minimum buffer together exceed the expected income; bills are only checked at activation (BUD-004). */
         put: operations["setBudgetAllocation"];
         post?: never;
         delete?: never;
@@ -639,6 +640,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description The range may hold at most 366 points, so up to 366 days grouped by day. */
         get: operations["getCashFlowReport"];
         put?: never;
         post?: never;
@@ -1868,6 +1870,7 @@ export interface operations {
                     "application/json": components["schemas"]["Budget"];
                 };
             };
+            400: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };

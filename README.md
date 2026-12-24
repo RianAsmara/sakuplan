@@ -60,7 +60,7 @@ SakuPlan is an Indonesia-first smart personal budgeting platform. This repositor
 
 ## Quick start
 
-Install Go 1.26.5, Docker, Docker Compose, and Task.
+Install Go 1.26.12, Docker, Docker Compose, and Task.
 
 ```bash
 cp .env.example .env
@@ -68,6 +68,13 @@ task bootstrap
 task infra:up
 task migrate:up
 task run
+```
+
+In a second terminal, run the background worker. It creates the hourly reminders and
+finishes account deletions, so without it neither happens:
+
+```bash
+task worker
 ```
 
 API endpoints:
@@ -94,7 +101,7 @@ This additionally starts:
 - Mailpit SMTP: `localhost:1025`
 - Mailpit web: `localhost:8025`
 
-Redis and Mailpit are reserved for later worker and notification phases. Object storage is intentionally deferred until export requirements and the provider decision are finalized.
+Redis and Mailpit are not used yet: jobs live in PostgreSQL, and email and push reminders are deferred. Object storage is intentionally deferred until export requirements and the provider decision are finalized.
 
 ## Mobile quick start
 

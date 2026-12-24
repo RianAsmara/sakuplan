@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-24 — Hourly reminders run in the worker
+
+- NOTIF-001..004: the worker enqueues `notification_scan` once an hour. Each reminder
+  has a stable key, so repeated or retried scans create it once. Failures store only an
+  error class.
+- The contract now states the 366-day and 366-point limits and what the allocation
+  endpoint checks. `mobile/src/api/generated/types.ts` is regenerated.
+- Checked: unit tests pass (exit 0), mobile `tsc` exit 0, and one scan succeeded
+  against the local database.
+- Deferred: reminders appear in the app only; no push or email.
+
 ## 2026-12-24 — API money rules, budget shortfall warning, login limits
 
 ### Requirement IDs implemented

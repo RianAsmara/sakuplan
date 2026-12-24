@@ -456,6 +456,7 @@ paths:
     post:
       tags: [Budgets]
       operationId: createBudgetDraft
+      description: The period may last at most 366 days, first and last day included.
       requestBody:
         required: true
         content:
@@ -467,6 +468,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /v1/budgets/{id}/activate:
     parameters:
@@ -521,7 +523,9 @@ paths:
       operationId: setBudgetAllocation
       description: >-
         Sets one expense category's allocation, adding it when absent. Allowed on
-        draft and active budgets. Runs the budget activation validators (BUD-004).
+        draft and active budgets. Rejected when allocations, savings commitment
+        and minimum buffer together exceed the expected income; bills are only
+        checked at activation (BUD-004).
       requestBody:
         required: true
         content:
@@ -721,6 +725,8 @@ paths:
     get:
       tags: [Reporting]
       operationId: getCashFlowReport
+      description: >-
+        The range may hold at most 366 points, so up to 366 days grouped by day.
       parameters:
         - in: query
           name: start

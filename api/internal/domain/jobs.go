@@ -13,7 +13,8 @@ const (
 	JobSucceeded JobStatus = "succeeded"
 	JobFailed    JobStatus = "failed"
 
-	JobAccountDeletion = "account_deletion"
+	JobAccountDeletion  = "account_deletion"
+	JobNotificationScan = "notification_scan"
 
 	// JobErrorLeaseExpired marks a job whose worker vanished on the last attempt.
 	JobErrorLeaseExpired = "LEASE_EXPIRED"
