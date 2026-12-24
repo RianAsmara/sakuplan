@@ -18,23 +18,19 @@ func NewWorker() *fx.App { return fx.New(worker()) }
 func worker() fx.Option {
 	return fx.Options(
 		coreProviders(),
-		fx.Provide(newJobRunner),
+		fx.Provide(application.NewNotificationScanner, newJobRunner),
 		fx.StopTimeout(application.JobLease+15*time.Second),
 		fx.Invoke(runWorker),
 	)
 }
 
 // newJobRunner registers every job kind and the periodic ones.
-func newJobRunner(jobs domain.JobRepository, clock ports.Clock, ids ports.IDGenerator, logger *slog.Logger, deletion *application.AccountDeletionService, notifications *application.NotificationService) *application.JobRunner {
+func newJobRunner(jobs domain.JobRepository, clock ports.Clock, ids ports.IDGenerator, logger *slog.Logger, deletion *application.AccountDeletionService, scanner *application.NotificationScanner) *application.JobRunner {
 	handlers := map[string]application.JobHandler{
-		domain.JobAccountDeletion: deletion.HandleJob,
-		domain.JobNotificationScan: func(ctx context.Context, _ domain.Job) error {
-			return notifications.ScanAll(ctx, clock.Now())
-		},
+		domain.JobAccountDeletion:  deletion.HandleJob,
+		domain.JobNotificationScan: scanner.HandleJob,
 	}
-	// Every scan covers all current reminders and creates each one only once, so
-	// a scan that fails is made up for by the next.
-	periodic := []application.PeriodicJob{{Kind: domain.JobNotificationScan, Every: time.Hour, MaxAttempts: 3}}
+	periodic := []application.PeriodicJob{application.NotificationScanPeriodic}
 	return application.NewJobRunner(jobs, clock, ids, logger, handlers, periodic)
 }
 

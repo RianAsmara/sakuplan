@@ -10,10 +10,7 @@ import (
 	"github.com/sakuplan/api/internal/ports"
 )
 
-const (
-	maxNotificationPage = 100
-	scanPageSize        = 200
-)
+const maxNotificationPage = 100
 
 type NotificationService struct {
 	repo         domain.NotificationRepository
@@ -73,29 +70,21 @@ func (s *NotificationService) UpdatePreferences(ctx context.Context, userID stri
 	return prefs, nil
 }
 
-// ScanAll scans every active user. One user's failure does not stop the
-// others; all failures are returned joined.
-func (s *NotificationService) ScanAll(ctx context.Context, at time.Time) error {
+// scanUsers scans the given users. One user's failure or slowness does not stop
+// the others; all failures are returned joined.
+func (s *NotificationService) scanUsers(ctx context.Context, ids []string, at time.Time) error {
 	var failures []error
-	after := ""
-	for {
-		ids, err := s.repo.ActiveUserIDs(ctx, after, scanPageSize)
-		if err != nil {
-			return errors.Join(append(failures, fmt.Errorf("list active users: %w", err))...)
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
 		}
-		for _, id := range ids {
-			if err := ctx.Err(); err != nil {
-				return errors.Join(append(failures, err)...)
-			}
-			if err := s.ScanUser(ctx, id, at); err != nil {
-				failures = append(failures, fmt.Errorf("scan user %s: %w", id, err))
-			}
+		userCtx, cancel := context.WithTimeout(ctx, scanUserTimeout)
+		if err := s.ScanUser(userCtx, id, at); err != nil {
+			failures = append(failures, fmt.Errorf("scan user %s: %w", id, err))
 		}
-		if len(ids) < scanPageSize {
-			return errors.Join(failures...)
-		}
-		after = ids[len(ids)-1]
+		cancel()
 	}
+	return errors.Join(failures...)
 }
 
 // userScan is the state shared by the rules of one scan. now is in the user's

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -80,8 +82,9 @@ func (s *inboxSetup) activeBudget(t *testing.T, start time.Time, allocations map
 }
 
 func TestPostgresNotificationScanAndInbox(t *testing.T) {
-	store, cleanup := startPostgres(t)
+	pool, cleanup := startPostgresPool(t)
 	defer cleanup()
+	store := postgres.NewStore(pool)
 	ctx := context.Background()
 	jakarta := time.FixedZone("WIB", 7*3600)
 	// Monday, 4 days up to and including payday.
@@ -119,15 +122,45 @@ func TestPostgresNotificationScanAndInbox(t *testing.T) {
 		domain.NotificationGoalBehind:     "Tabungan Laptop baru terkumpul Rp0 dari rencana Rp500.000 sampai hari ini.",
 		domain.NotificationWeeklySummary:  "Minggu lalu pemasukan kamu Rp0 dan pengeluaran kamu Rp100.001.",
 	}
+	// 51 users take two jobs. Three workers race for them.
+	for i := range 50 {
+		other := s.user
+		other.ID, other.Email = s.ids.New(), fmt.Sprintf("other%d@example.com", i)
+		if _, err := s.users.Create(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs := postgres.NewJobRepo(store)
+	scanner := application.NewNotificationScanner(svc, jobs, s.clock, s.ids)
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {
-			if err := svc.ScanAll(ctx, now); err != nil {
-				t.Error(err)
+			runner := application.NewJobRunner(jobs, s.clock, s.ids, slog.New(slog.NewTextHandler(io.Discard, nil)), map[string]application.JobHandler{domain.JobNotificationScan: scanner.HandleJob}, []application.PeriodicJob{application.NotificationScanPeriodic})
+			for {
+				found, err := runner.RunOnce(ctx)
+				if err != nil {
+					t.Error(err)
+				}
+				if !found || err != nil {
+					return
+				}
 			}
 		})
 	}
 	wg.Wait()
+	var succeeded, others, summaries int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='succeeded'), count(*) FILTER (WHERE status<>'succeeded') FROM background_jobs`).Scan(&succeeded, &others); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded != 2 || others != 0 {
+		t.Fatalf("jobs: %d succeeded, %d did not; want 2 and 0", succeeded, others)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE type='weekly_summary'`).Scan(&summaries); err != nil {
+		t.Fatal(err)
+	}
+	if summaries != 51 {
+		t.Fatalf("weekly summaries = %d, want one for each of 51 users", summaries)
+	}
 
 	got := map[domain.NotificationType]string{}
 	cursor, pages, total := "", 0, 0

@@ -300,31 +300,6 @@ func TestScanSkipsDisabledTypesAndInactiveUsers(t *testing.T) {
 	}
 }
 
-func TestScanAllContinuesPastFailureAcrossPages(t *testing.T) {
-	f := newNotificationFixture(t)
-	ids := &testkit.IDs{}
-	for range 450 {
-		f.addUser(ids.New())
-	}
-	broken := f.users.ByID["id-002"]
-	broken.Timezone = "Mars/Olympus"
-	f.users.ByID["id-002"] = broken
-
-	err := f.svc.ScanAll(context.Background(), time.Date(2026, 7, 20, 9, 0, 0, 0, jakarta))
-	if !errors.Is(err, domain.ErrInvalidInput) {
-		t.Fatalf("expected the failing user's error, got %v", err)
-	}
-	if got := len(f.messages(domain.NotificationWeeklySummary)); got != 450 {
-		t.Fatalf("expected 450 of 451 users scanned, got %d", got)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := f.svc.ScanAll(ctx, time.Date(2026, 7, 20, 9, 0, 0, 0, jakarta)); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected cancellation, got %v", err)
-	}
-}
-
 func TestInboxPaginationReadStateAndOwnership(t *testing.T) {
 	f := newNotificationFixture(t)
 	ctx := context.Background()

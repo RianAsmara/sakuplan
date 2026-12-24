@@ -2,7 +2,9 @@
 
 ## 2026-12-24 — Hourly reminders run in the worker
 
-- NOTIF-001..004: the worker enqueues `notification_scan` once an hour. Each reminder
+- NOTIF-001..004: the worker enqueues `notification_scan` once an hour and works through
+  the users as a chain of jobs, 50 at a time and at most 2 seconds each, so slow or failing
+  users never keep the others from being scanned. Each reminder
   has a stable key, so repeated or retried scans create it once. Failures store only an
   error class.
 - The contract now states the 366-day and 366-point limits and what the allocation
