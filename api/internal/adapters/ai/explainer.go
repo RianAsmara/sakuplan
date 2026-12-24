@@ -22,8 +22,8 @@ const (
 	maxOutputTokens  = 200
 
 	systemPrompt = "Kamu menjelaskan saran anggaran bulanan kepada pengguna aplikasi keuangan pribadi. " +
-		"Tulis satu atau dua kalimat bahasa Indonesia yang ramah, paling banyak 250 karakter, teks polos tanpa markdown. " +
-		"Gunakan hanya kategori dan nominal yang diberikan. Jangan menghitung atau menambahkan angka lain, dan jangan memberi nasihat investasi. " +
+		"Tulis satu atau dua kalimat bahasa Indonesia yang ramah, sebagai pertimbangan dan bukan perintah atau penilaian, paling banyak 250 karakter, teks polos tanpa markdown. " +
+		"Gunakan hanya kategori dan nominal yang diberikan. Tulis nominal dengan angka, misalnya Rp1.500.000. Jangan menghitung atau menambahkan angka atau persentase lain, dan jangan memberi nasihat investasi. " +
 		"Arti reason_code: SPENDING_ABOVE_ALLOCATION berarti rata-rata pengeluaran di atas alokasi, " +
 		"SPENDING_WITHOUT_ALLOCATION berarti belum ada alokasi, SPENDING_BELOW_ALLOCATION berarti rata-rata jauh di bawah alokasi."
 )

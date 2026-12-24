@@ -303,7 +303,7 @@ func TestPostgresSuggestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.activeBudget(t, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), map[string]domain.Money{foodCategory: 100_000})
-	july := time.Date(2026, 7, 5, 0, 0, 0, 0, time.UTC)
+	july := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	s.spend(t, foodCategory, 600_000, july)
 	s.spend(t, transportCategory, 300_000, july)
 
@@ -323,7 +323,7 @@ func TestPostgresSuggestions(t *testing.T) {
 			t.Errorf("budget locked during the AI call: %v", err)
 		}
 	}
-	svc := application.NewSuggestionService(s.suggestions, s.users, s.budgets, s.categories, s.transactions, recordingSetter{s}, explainer, application.DefaultExplanationLimits(), store, s.clock, s.ids)
+	svc := application.NewSuggestionService(s.suggestions, s.users, s.budgets, s.bills, s.categories, s.transactions, recordingSetter{s}, explainer, application.DefaultExplanationLimits(), store, s.clock, s.ids)
 
 	results := make([][]application.ExplainedSuggestion, 8)
 	var wg sync.WaitGroup

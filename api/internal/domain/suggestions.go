@@ -53,8 +53,9 @@ type BudgetSuggestion struct {
 }
 
 type SuggestionRepository interface {
-	// FirstExpenseAt returns ErrNotFound when the user has no expenses.
-	FirstExpenseAt(ctx context.Context, userID string) (time.Time, error)
+	// FirstUnbilledExpenseAt is the time of the first expense that did not pay a
+	// registered bill, or ErrNotFound.
+	FirstUnbilledExpenseAt(ctx context.Context, userID string) (time.Time, error)
 	// LockActiveBudget serializes changes to one budget. It must run in a transaction.
 	LockActiveBudget(ctx context.Context, userID, budgetID string) error
 	// SyncPending makes candidates the user's only pending suggestions and

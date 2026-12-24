@@ -20,10 +20,10 @@ type Suggestions struct {
 func NewSuggestions(t *Transactions, b *Budgets) *Suggestions {
 	return &Suggestions{ByID: map[string]domain.BudgetSuggestion{}, AICalls: map[string]int{}, Transactions: t, Budgets: b}
 }
-func (r *Suggestions) FirstExpenseAt(_ context.Context, u string) (time.Time, error) {
+func (r *Suggestions) FirstUnbilledExpenseAt(_ context.Context, u string) (time.Time, error) {
 	var first time.Time
 	for _, t := range r.Transactions.ByID {
-		if t.UserID == u && t.Type == domain.TransactionExpense && t.ReversedByID == "" && (first.IsZero() || t.OccurredAt.Before(first)) {
+		if t.UserID == u && t.Type == domain.TransactionExpense && t.ReversedByID == "" && !r.Transactions.paysBill(t.ID) && (first.IsZero() || t.OccurredAt.Before(first)) {
 			first = t.OccurredAt
 		}
 	}

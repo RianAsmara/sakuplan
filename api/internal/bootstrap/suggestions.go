@@ -10,10 +10,10 @@ import (
 	"github.com/sakuplan/api/internal/ports"
 )
 
-func newSuggestionService(cfg config.Config, logger *slog.Logger, repo domain.SuggestionRepository, users domain.UserRepository, budgets domain.BudgetRepository, categories domain.CategoryRepository, transactions domain.TransactionRepository, allocations *application.BudgetService, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *application.SuggestionService {
+func newSuggestionService(cfg config.Config, logger *slog.Logger, repo domain.SuggestionRepository, users domain.UserRepository, budgets domain.BudgetRepository, bills domain.BillRepository, categories domain.CategoryRepository, transactions domain.TransactionRepository, allocations *application.BudgetService, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *application.SuggestionService {
 	var explainer ports.SuggestionExplainer // stays nil without a key: templates only
 	if cfg.AIAPIKey != "" {
 		explainer = ai.NewExplainer(ai.Config{BaseURL: cfg.AIBaseURL, APIKey: cfg.AIAPIKey, Model: cfg.AIModel}, logger)
 	}
-	return application.NewSuggestionService(repo, users, budgets, categories, transactions, allocations, explainer, application.DefaultExplanationLimits(), uow, clock, ids)
+	return application.NewSuggestionService(repo, users, budgets, bills, categories, transactions, allocations, explainer, application.DefaultExplanationLimits(), uow, clock, ids)
 }

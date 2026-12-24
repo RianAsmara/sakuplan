@@ -33,14 +33,14 @@ func newInboxServer() inboxFixture {
 	users.ByID["u1"] = domain.User{ID: "u1", Status: domain.UserStatusActive, Timezone: "Asia/Jakarta"}
 	categories.ByID["food"] = domain.Category{ID: "food", Name: "Makanan", Kind: domain.CategoryExpense, IsDefault: true}
 	budgets.ByID["bp"] = domain.BudgetPeriod{ID: "bp", UserID: "u1", Status: domain.BudgetActive, ExpectedIncome: 1_000_000, StartDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC)}
-	txs.ByID["t1"] = domain.Transaction{ID: "t1", UserID: "u1", Type: domain.TransactionExpense, CategoryID: "food", Amount: 55_000, OccurredAt: time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)}
+	txs.ByID["t1"] = domain.Transaction{ID: "t1", UserID: "u1", Type: domain.TransactionExpense, CategoryID: "food", Amount: 55_000, OccurredAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}
 
 	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
 	budgetService := application.NewBudgetService(budgets, categories, bills, &testkit.Audits{}, testkit.UOW{}, clock, ids)
 	server := NewServer(Services{
 		Budgets:       budgetService,
 		Notifications: application.NewNotificationService(notifications, users, budgets, bills, goals, categories, txs, planning, clock, ids),
-		Suggestions:   application.NewSuggestionService(suggestions, users, budgets, categories, txs, budgetService, nil, application.DefaultExplanationLimits(), testkit.UOW{}, clock, ids),
+		Suggestions:   application.NewSuggestionService(suggestions, users, budgets, bills, categories, txs, budgetService, nil, application.DefaultExplanationLimits(), testkit.UOW{}, clock, ids),
 	}, testAccess{}, ids, clock, nil, ProxyConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return inboxFixture{server: server, notifications: notifications, suggestions: suggestions, budgets: budgets}
 }

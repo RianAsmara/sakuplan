@@ -46,6 +46,7 @@ type SuggestionService struct {
 	repo         domain.SuggestionRepository
 	users        domain.UserRepository
 	budgets      domain.BudgetRepository
+	bills        domain.BillRepository
 	categories   domain.CategoryRepository
 	transactions domain.TransactionRepository
 	allocations  allocationSetter
@@ -57,8 +58,8 @@ type SuggestionService struct {
 }
 
 // NewSuggestionService accepts a nil explainer, which means templates only.
-func NewSuggestionService(repo domain.SuggestionRepository, users domain.UserRepository, budgets domain.BudgetRepository, categories domain.CategoryRepository, transactions domain.TransactionRepository, allocations allocationSetter, explainer ports.SuggestionExplainer, limits ExplanationLimits, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *SuggestionService {
-	return &SuggestionService{repo: repo, users: users, budgets: budgets, categories: categories, transactions: transactions, allocations: allocations, explainer: explainer, limits: limits, uow: uow, clock: clock, ids: ids}
+func NewSuggestionService(repo domain.SuggestionRepository, users domain.UserRepository, budgets domain.BudgetRepository, bills domain.BillRepository, categories domain.CategoryRepository, transactions domain.TransactionRepository, allocations allocationSetter, explainer ports.SuggestionExplainer, limits ExplanationLimits, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *SuggestionService {
+	return &SuggestionService{repo: repo, users: users, budgets: budgets, bills: bills, categories: categories, transactions: transactions, allocations: allocations, explainer: explainer, limits: limits, uow: uow, clock: clock, ids: ids}
 }
 
 type ExplainedSuggestion struct {
@@ -80,13 +81,9 @@ func (s *SuggestionService) List(ctx context.Context, userID string) ([]Explaine
 	if err != nil {
 		return nil, err
 	}
-	categories, err := s.categories.List(ctx, userID, domain.CategoryExpense, false)
+	byID, err := s.expenseCategories(ctx, userID)
 	if err != nil {
 		return nil, err
-	}
-	byID := make(map[string]domain.Category, len(categories))
-	for _, category := range categories {
-		byID[category.ID] = category
 	}
 
 	var pending []domain.BudgetSuggestion
@@ -99,15 +96,20 @@ func (s *SuggestionService) List(ctx context.Context, userID string) ([]Explaine
 		if txErr != nil {
 			return txErr
 		}
-		averages, txErr := s.monthlyAverages(txctx, userID, local)
+		candidates, free, txErr := s.candidates(txctx, budget, local, byID)
 		if txErr != nil {
 			return txErr
 		}
-		candidates := suggestAllocations(budget, averages, byID)
 		for i := range candidates {
 			candidates[i].ID = s.ids.New()
 		}
-		pending, txErr = s.repo.SyncPending(txctx, userID, candidates, now)
+		if pending, txErr = s.repo.SyncPending(txctx, userID, candidates, now); txErr != nil {
+			return txErr
+		}
+		// Chosen after syncing, so a dismissed increase takes up no room.
+		if fitting := fitTogether(pending, free); len(fitting) < len(pending) {
+			pending, txErr = s.repo.SyncPending(txctx, userID, fitting, now)
+		}
 		return txErr
 	})
 	if err != nil {
@@ -118,7 +120,7 @@ func (s *SuggestionService) List(ctx context.Context, userID string) ([]Explaine
 	for i, suggestion := range pending {
 		name := byID[suggestion.CategoryID].Name
 		out[i] = ExplainedSuggestion{BudgetSuggestion: suggestion, CategoryName: name, Explanation: explanationTemplate(suggestion, name), Source: domain.ExplanationTemplate}
-		if suggestion.AIExplanation != "" {
+		if suggestion.AIExplanation != "" && explanationIsGrounded(suggestion.AIExplanation, suggestion) {
 			out[i].Explanation, out[i].Source = suggestion.AIExplanation, domain.ExplanationAI
 		}
 	}
@@ -144,11 +146,49 @@ func (s *SuggestionService) lockActiveBudget(ctx context.Context, userID string,
 	return s.budgets.Get(ctx, userID, budget.ID)
 }
 
-// monthlyAverages is expense per category over the previous three full calendar
-// months, divided by the months since the first expense when that is fewer.
-// It is empty when no full month has history.
+func (s *SuggestionService) expenseCategories(ctx context.Context, userID string) (map[string]domain.Category, error) {
+	categories, err := s.categories.List(ctx, userID, domain.CategoryExpense, false)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]domain.Category, len(categories))
+	for _, category := range categories {
+		byID[category.ID] = category
+	}
+	return byID, nil
+}
+
+// candidates runs the engine on the locked budget. free is what the income
+// leaves after bills, savings, buffer and allocations; below zero there is a
+// shortfall.
+func (s *SuggestionService) candidates(ctx context.Context, budget domain.BudgetPeriod, local time.Time, categories map[string]domain.Category) (out []domain.BudgetSuggestion, free domain.Money, err error) {
+	averages, err := s.monthlyAverages(ctx, budget.UserID, local)
+	if err != nil {
+		return nil, 0, err
+	}
+	bills, err := s.bills.List(ctx, budget.UserID, false)
+	if err != nil {
+		return nil, 0, err
+	}
+	shortfall, err := budgetShortfall(budget, bills, local.Location())
+	if err != nil {
+		return nil, 0, err
+	}
+	billed := make(map[string]bool, len(bills))
+	for _, bill := range bills {
+		billed[bill.CategoryID] = true
+	}
+	free = -shortfall.Shortfall
+	return suggestAllocations(budget, averages, categories, billed, free), free, nil
+}
+
+// monthlyAverages is expense per category over the previous three complete
+// calendar months, or fewer when the history is shorter. The month of the first
+// expense is complete only if that expense was on its first day. Payments of
+// registered bills are left out: those are reserved as bills. It is nil when
+// there is no complete month.
 func (s *SuggestionService) monthlyAverages(ctx context.Context, userID string, local time.Time) (map[string]domain.Money, error) {
-	first, err := s.repo.FirstExpenseAt(ctx, userID)
+	first, err := s.repo.FirstUnbilledExpenseAt(ctx, userID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil
 	}
@@ -156,13 +196,17 @@ func (s *SuggestionService) monthlyAverages(ctx context.Context, userID string, 
 		return nil, err
 	}
 	first = first.In(local.Location())
-	months := min((local.Year()-first.Year())*12+int(local.Month())-int(first.Month()), suggestionHistoryMonths)
+	months := (local.Year()-first.Year())*12 + int(local.Month()) - int(first.Month())
+	if first.Day() > 1 {
+		months--
+	}
+	months = min(months, suggestionHistoryMonths)
 	if months < 1 {
 		return nil, nil
 	}
 	thisMonth, _ := monthDates(local)
 	start, end := datesIn(thisMonth.AddDate(0, -months, 0), thisMonth.AddDate(0, 0, -1), local.Location())
-	spent, err := s.transactions.SpentByCategory(ctx, userID, start, end)
+	spent, err := s.transactions.UnbilledSpentByCategory(ctx, userID, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -183,16 +227,16 @@ func ceilDiv(value, divisor domain.Money) domain.Money {
 }
 
 // suggestAllocations is the deterministic engine. A nil averages map means no
-// history and gives no suggestions. Increases come first, then reductions,
-// each with the largest change first.
-func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.Money, categories map[string]domain.Category) []domain.BudgetSuggestion {
+// complete month of history and gives no suggestions. Increases come first, then
+// reductions, each with the largest change first. Every increase fits in free by
+// itself. Categories with a bill are never reduced: their allocation may be
+// meant for the bill, whose payments are not part of the averages.
+func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.Money, categories map[string]domain.Category, billed map[string]bool, free domain.Money) []domain.BudgetSuggestion {
 	if averages == nil {
 		return nil
 	}
-	free := budget.ExpectedIncome - budget.SavingsCommitment - budget.MinimumBuffer
 	allocated := make(map[string]domain.Money, len(budget.Allocations))
 	for _, allocation := range budget.Allocations {
-		free -= allocation.Amount
 		allocated[allocation.CategoryID] = allocation.Amount
 	}
 	var increases, reductions []domain.BudgetSuggestion
@@ -209,7 +253,7 @@ func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.M
 		case exists && average-current > current/10:
 			v.ReasonCode = domain.ReasonSpendingAbove
 		// Rounding up can pass a small allocation; that would not be a reduction.
-		case exists && average < current-average && v.SuggestedAmount < current:
+		case exists && !billed[categoryID] && average < current-average && v.SuggestedAmount < current:
 			v.ReasonCode = domain.ReasonSpendingBelow
 			reductions = append(reductions, v)
 			continue
@@ -229,15 +273,30 @@ func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.M
 	return append(increases, reductions...)
 }
 
+// fitTogether keeps the increases that fit in free together, in order, and every
+// reduction. Reductions make no room: the user may not apply them.
+func fitTogether(items []domain.BudgetSuggestion, free domain.Money) []domain.BudgetSuggestion {
+	out := make([]domain.BudgetSuggestion, 0, len(items))
+	for _, v := range items {
+		change := v.SuggestedAmount - v.CurrentAmount
+		if change > max(free, 0) {
+			continue
+		}
+		free -= max(change, 0)
+		out = append(out, v)
+	}
+	return out
+}
+
 func explanationTemplate(v domain.BudgetSuggestion, category string) string {
 	average, current, suggested := formatRupiah(v.AverageAmount), formatRupiah(v.CurrentAmount), formatRupiah(v.SuggestedAmount)
 	switch v.ReasonCode {
 	case domain.ReasonSpendingAbove:
-		return fmt.Sprintf("Rata-rata pengeluaran %s %s per bulan, di atas alokasi %s. Naikkan alokasi ke %s agar sesuai kebiasaanmu.", category, average, current, suggested)
+		return fmt.Sprintf("Rata-rata pengeluaran %s %s per bulan, sedangkan alokasinya %s. Bisa dipertimbangkan alokasi %s agar lebih sesuai kebiasaanmu.", category, average, current, suggested)
 	case domain.ReasonSpendingWithout:
-		return fmt.Sprintf("Rata-rata pengeluaran %s %s per bulan, tetapi belum ada alokasinya. Sisihkan %s agar pengeluaran ini terpantau.", category, average, suggested)
+		return fmt.Sprintf("Rata-rata pengeluaran %s %s per bulan, dan belum ada alokasinya. Bisa dipertimbangkan alokasi %s agar pengeluaran ini ikut terpantau.", category, average, suggested)
 	default:
-		return fmt.Sprintf("Rata-rata pengeluaran %s hanya %s per bulan, jauh di bawah alokasi %s. Turunkan alokasi ke %s agar sisanya bisa dipakai untuk kebutuhan lain.", category, average, current, suggested)
+		return fmt.Sprintf("Rata-rata pengeluaran %s %s per bulan, sedangkan alokasinya %s. Bisa dipertimbangkan alokasi %s, sehingga sisanya tersedia untuk kebutuhan lain.", category, average, current, suggested)
 	}
 }
 
@@ -299,7 +358,7 @@ func (s *SuggestionService) aiExplanation(ctx, callCtx context.Context, v domain
 	if callErr == nil {
 		text = sanitizeExplanation(raw)
 	}
-	if text == "" {
+	if text == "" || !explanationIsGrounded(text, v) {
 		return "", nil
 	}
 	return text, s.repo.SaveExplanation(ctx, v, text)
@@ -325,22 +384,56 @@ func sanitizeExplanation(raw string) string {
 	return text
 }
 
-// Apply sets the suggested allocation and resolves the suggestion atomically.
+// Apply sets the suggested allocation and resolves the suggestion atomically. It
+// returns ErrConflict when the engine would no longer suggest the same change:
+// spending, bills or the budget changed, and the increase may not fit anymore.
 // SetAllocation locks the budget first and Resolve touches the suggestion
 // second, the same order List uses, so the two cannot deadlock.
 func (s *SuggestionService) Apply(ctx context.Context, userID, id string) (domain.BudgetPeriod, error) {
+	// Unlocked, to answer for a suggestion that is not the user's.
+	if _, err := s.repo.Get(ctx, userID, id); err != nil {
+		return domain.BudgetPeriod{}, err
+	}
+	user, err := s.users.GetByID(ctx, userID)
+	if err != nil {
+		return domain.BudgetPeriod{}, err
+	}
+	local, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return domain.BudgetPeriod{}, err
+	}
+	categories, err := s.expenseCategories(ctx, userID)
+	if err != nil {
+		return domain.BudgetPeriod{}, err
+	}
 	var budget domain.BudgetPeriod
-	err := s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
-		suggestion, err := s.repo.Get(txctx, userID, id)
-		if err != nil {
-			return err
+	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		active, txErr := s.lockActiveBudget(txctx, userID, domain.CalendarDate(local))
+		if errors.Is(txErr, domain.ErrNotFound) {
+			return domain.ErrConflict // the budget ended
+		}
+		if txErr != nil {
+			return txErr
+		}
+		suggestion, txErr := s.repo.Get(txctx, userID, id)
+		if txErr != nil {
+			return txErr
 		}
 		if suggestion.Status != domain.SuggestionPending {
 			return domain.ErrConflict
 		}
-		budget, err = s.allocations.SetAllocation(txctx, userID, suggestion.BudgetPeriodID, suggestion.CategoryID, suggestion.SuggestedAmount)
-		if err != nil {
-			return err
+		current, _, txErr := s.candidates(txctx, active, local, categories)
+		if txErr != nil {
+			return txErr
+		}
+		if !slices.ContainsFunc(current, func(v domain.BudgetSuggestion) bool {
+			return v.BudgetPeriodID == suggestion.BudgetPeriodID && v.CategoryID == suggestion.CategoryID && v.CurrentAmount == suggestion.CurrentAmount && v.SuggestedAmount == suggestion.SuggestedAmount
+		}) {
+			return domain.ErrConflict
+		}
+		budget, txErr = s.allocations.SetAllocation(txctx, userID, suggestion.BudgetPeriodID, suggestion.CategoryID, suggestion.SuggestedAmount)
+		if txErr != nil {
+			return txErr
 		}
 		return s.repo.Resolve(txctx, userID, id, domain.SuggestionApplied, s.clock.Now())
 	})

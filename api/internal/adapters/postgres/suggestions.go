@@ -13,10 +13,10 @@ type SuggestionRepo struct{ s *Store }
 
 func NewSuggestionRepo(s *Store) *SuggestionRepo { return &SuggestionRepo{s: s} }
 
-func (r *SuggestionRepo) FirstExpenseAt(ctx context.Context, userID string) (time.Time, error) {
+func (r *SuggestionRepo) FirstUnbilledExpenseAt(ctx context.Context, userID string) (time.Time, error) {
 	var at time.Time
-	err := r.s.db(ctx).QueryRow(ctx, `SELECT occurred_at FROM financial_transactions
-		WHERE user_id=$1 AND type='expense' AND reversed_by_id IS NULL ORDER BY occurred_at LIMIT 1`, userID).Scan(&at)
+	err := r.s.db(ctx).QueryRow(ctx, `SELECT t.occurred_at FROM financial_transactions t
+		WHERE t.user_id=$1 AND t.type='expense' AND t.reversed_by_id IS NULL AND `+notABillPayment+` ORDER BY t.occurred_at LIMIT 1`, userID).Scan(&at)
 	return at, mapError(err)
 }
 

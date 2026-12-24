@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type suggestionFixture struct {
 	repo       *testkit.Suggestions
 	users      *testkit.Users
 	budgets    *testkit.Budgets
+	bills      *testkit.Bills
 	categories *testkit.Categories
 	txs        *testkit.Transactions
 	explainer  *fakeExplainer
@@ -69,9 +71,10 @@ type suggestionFixture struct {
 // newSuggestionFixture has an active October budget of 10.000.000 with nothing
 // allocated; tests add allocations and spending in July to September.
 func newSuggestionFixture() *suggestionFixture {
-	f := &suggestionFixture{users: testkit.NewUsers(), budgets: testkit.NewBudgets(), categories: testkit.NewCategories(), explainer: &fakeExplainer{text: "Penjelasan AI."},
+	f := &suggestionFixture{users: testkit.NewUsers(), budgets: testkit.NewBudgets(), bills: &testkit.Bills{}, categories: testkit.NewCategories(), explainer: &fakeExplainer{text: "Penjelasan AI."},
 		clock: &testkit.Clock{Time: time.Date(2026, 10, 10, 3, 0, 0, 0, time.UTC)}, ids: &testkit.IDs{}, limits: application.DefaultExplanationLimits()}
 	f.txs = testkit.NewTransactions(nil)
+	f.txs.Bills = f.bills
 	f.repo = testkit.NewSuggestions(f.txs, f.budgets)
 	f.setter = setAllocation{budgets: f.budgets}
 	f.users.ByID["u1"] = domain.User{ID: "u1", Status: domain.UserStatusActive, Timezone: "Asia/Jakarta"}
@@ -80,7 +83,7 @@ func newSuggestionFixture() *suggestionFixture {
 }
 
 func (f *suggestionFixture) service() *application.SuggestionService {
-	return application.NewSuggestionService(f.repo, f.users, f.budgets, f.categories, f.txs, f.setter, f.explainer, f.limits, testkit.UOW{}, f.clock, f.ids)
+	return application.NewSuggestionService(f.repo, f.users, f.budgets, f.bills, f.categories, f.txs, f.setter, f.explainer, f.limits, testkit.UOW{}, f.clock, f.ids)
 }
 
 func (f *suggestionFixture) category(id string, isDefault bool) {
@@ -177,7 +180,10 @@ func TestSuggestionHistoryWindow(t *testing.T) {
 	}{
 		{"three full months", []time.Time{july(1)}, 100_000},
 		{"local month start, still June in UTC", []time.Time{time.Date(2026, 7, 1, 0, 30, 0, 0, jakarta)}, 100_000},
-		{"two months since the first expense", []time.Time{time.Date(2026, 8, 20, 0, 0, 0, 0, jakarta)}, 150_000},
+		{"two full months", []time.Time{time.Date(2026, 8, 1, 0, 0, 0, 0, jakarta)}, 150_000},
+		{"a first month that began late does not count", []time.Time{time.Date(2026, 8, 2, 0, 0, 0, 0, jakarta), time.Date(2026, 9, 5, 0, 0, 0, 0, jakarta)}, 300_000},
+		{"nor does it shorten a longer history", []time.Time{time.Date(2026, 6, 20, 0, 0, 0, 0, jakarta), july(5)}, 100_000},
+		{"only a few days before this month", []time.Time{time.Date(2026, 9, 28, 0, 0, 0, 0, jakarta)}, 0},
 		{"older history keeps three months", []time.Time{time.Date(2025, 1, 1, 0, 0, 0, 0, jakarta), july(1)}, 100_000},
 		{"current month is not a full month", []time.Time{time.Date(2026, 10, 1, 0, 30, 0, 0, jakarta)}, 0},
 		{"no history", nil, 0},
@@ -211,19 +217,248 @@ func TestSuggestionHistoryWindow(t *testing.T) {
 func TestSuggestionsFitTheBudgetAndPutLargestIncreaseFirst(t *testing.T) {
 	f := newSuggestionFixture()
 	budget := f.budgets.ByID["bp"]
-	budget.ExpectedIncome, budget.SavingsCommitment, budget.MinimumBuffer = 1_000_000, 200_000, 100_000
+	budget.ExpectedIncome, budget.SavingsCommitment, budget.MinimumBuffer = 1_200_000, 200_000, 100_000
 	f.budgets.ByID["bp"] = budget
-	for id, spent := range map[string]domain.Money{"small": 300_000, "exact": 900_000, "tooBig": 930_000, "cut": 30_000} {
+	for id, spent := range map[string]domain.Money{"small": 300_000, "exact": 900_000, "second": 600_000, "tooBig": 1_530_000, "cut": 30_000} {
 		f.category(id, true)
-		f.spend(id, spent, july(2))
+		f.spend(id, spent, july(1))
 	}
-	f.allocate("cut", 400_000) // leaves 300.000 free
+	f.allocate("cut", 400_000) // leaves 500.000 free: 300.000 and then 200.000 fit, 100.000 more does not
 	got := []string{}
 	for _, item := range f.list(t) {
 		got = append(got, item.CategoryID)
 	}
-	if want := []string{"exact", "small", "cut"}; !slices.Equal(got, want) {
+	if want := []string{"exact", "second", "cut"}; !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+func (f *suggestionFixture) bill(id, categoryID string, amount domain.Money, paid ...time.Time) {
+	f.bills.Items = append(f.bills.Items, domain.RecurringBill{ID: id, UserID: "u1", Amount: amount, DueDay: 1, Frequency: domain.BillMonthly, CategoryID: categoryID, Active: true, CreatedAt: july(1)})
+	for _, at := range paid {
+		f.spend(categoryID, amount, at)
+		txID := fmt.Sprintf("t%d", len(f.txs.ByID)-1)
+		f.bills.Occurrences = append(f.bills.Occurrences, domain.BillOccurrence{ID: "o-" + txID, BillID: id, UserID: "u1", DueDate: domain.CalendarDate(at), Amount: amount, TransactionID: txID})
+	}
+}
+
+// The bill is reserved as a bill, so its payments must not lead to an allocation
+// on top, and its amount leaves less room for increases.
+func TestSuggestionsLeaveBillsAlone(t *testing.T) {
+	f := newSuggestionFixture()
+	budget := f.budgets.ByID["bp"]
+	budget.ExpectedIncome = 980_000
+	f.budgets.ByID["bp"] = budget
+	for _, id := range []string{"home", "food", "fun", "phone"} {
+		f.category(id, true)
+	}
+	f.bill("rent", "home", 600_000, july(1), july(31))
+	f.bill("pulsa", "phone", 100_000, july(1))
+	f.allocate("phone", 100_000) // meant for the bill, although it looks unused
+	f.spend("home", 30_000, july(2))
+	f.spend("food", 600_000, july(1)) // 200.000 does not fit
+	f.spend("fun", 510_000, july(1))  // 170.000 fits, also with the 10.000 for home
+
+	// 980.000 - 600.000 rent - 100.000 pulsa - 100.000 allocated = 180.000 free.
+	items := f.list(t)
+	if len(items) != 2 || items[0].CategoryID != "fun" || items[0].SuggestedAmount != 170_000 || items[1].CategoryID != "home" || items[1].SuggestedAmount != 10_000 {
+		t.Fatalf("got %+v, want 170.000 for fun and 10.000 for home", items)
+	}
+
+	// A bill added after listing takes the room away.
+	f.bill("late", "food", 10_001)
+	if _, err := f.service().Apply(context.Background(), "u1", items[0].ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("applying past the income: got %v, want a conflict", err)
+	}
+	if f.repo.ByID[items[0].ID].Status != domain.SuggestionPending || len(f.budgets.ByID["bp"].Allocations) != 1 {
+		t.Fatal("a refused suggestion must change nothing")
+	}
+}
+
+func TestSuggestionsNeverAddUpToMoreThanTheIncome(t *testing.T) {
+	rng := rand.New(rand.NewPCG(11, 1)) //nolint:gosec // a fixed seed makes a failure reproducible
+	applied := 0
+	for range 300 {
+		f := newSuggestionFixture()
+		budget := f.budgets.ByID["bp"]
+		budget.ExpectedIncome, budget.SavingsCommitment, budget.MinimumBuffer = domain.Money(rng.IntN(3_000_000)), domain.Money(rng.IntN(300_000)), domain.Money(rng.IntN(300_000))
+		f.budgets.ByID["bp"] = budget
+		for i := range 6 {
+			id := fmt.Sprintf("c%d", i)
+			f.category(id, true)
+			f.spend(id, domain.Money(1+rng.IntN(2_000_000)), july(1))
+			if rng.IntN(2) == 0 {
+				f.allocate(id, domain.Money(rng.IntN(400_000)))
+			}
+			if rng.IntN(3) == 0 {
+				f.bill("b"+id, id, domain.Money(1+rng.IntN(400_000)), july(1))
+			}
+		}
+		obligations := func() domain.Money {
+			b := f.budgets.ByID["bp"]
+			total := b.SavingsCommitment + b.MinimumBuffer
+			for _, a := range b.Allocations {
+				total += a.Amount
+			}
+			for _, bill := range f.bills.Items {
+				total += bill.Amount // due once in October
+			}
+			return total
+		}
+		items := f.list(t)
+		rng.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
+		for _, item := range items {
+			before := obligations()
+			if _, err := f.service().Apply(context.Background(), "u1", item.ID); err != nil {
+				t.Fatalf("listed together, but refused: %v", err)
+			}
+			applied++
+			if after := obligations(); after > before && after > budget.ExpectedIncome {
+				t.Fatalf("applying %+v brought obligations to %d with an income of %d", item, after, budget.ExpectedIncome)
+			}
+		}
+	}
+	if applied < 300 {
+		t.Fatalf("only %d suggestions applied, too few to prove anything", applied)
+	}
+}
+
+func TestDismissedIncreaseMakesRoomForAnother(t *testing.T) {
+	f := newSuggestionFixture()
+	budget := f.budgets.ByID["bp"]
+	budget.ExpectedIncome = 300_000
+	f.budgets.ByID["bp"] = budget
+	for id, spent := range map[string]domain.Money{"large": 900_000, "small": 300_000} {
+		f.category(id, true)
+		f.spend(id, spent, july(1))
+	}
+	items := f.list(t)
+	if len(items) != 1 || items[0].CategoryID != "large" {
+		t.Fatalf("got %+v, want only the large one", items)
+	}
+	if err := f.service().Dismiss(context.Background(), "u1", items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if items = f.list(t); len(items) != 1 || items[0].CategoryID != "small" {
+		t.Fatalf("got %+v, want the small one", items)
+	}
+}
+
+// Suggestions made from an incomplete month before that was checked.
+func TestSuggestionsFromTooLittleHistoryAreWithdrawn(t *testing.T) {
+	f := newSuggestionFixture()
+	f.category("food", true)
+	f.allocate("food", 1_200_000)
+	f.spend("food", 150_000, time.Date(2026, 9, 28, 12, 0, 0, 0, jakarta))
+	f.repo.ByID["old"] = domain.BudgetSuggestion{ID: "old", UserID: "u1", BudgetPeriodID: "bp", CategoryID: "food", Kind: domain.SuggestionUpdate, ReasonCode: domain.ReasonSpendingBelow, AverageAmount: 150_000, CurrentAmount: 1_200_000, SuggestedAmount: 150_000, Status: domain.SuggestionPending}
+	if _, err := f.service().Apply(context.Background(), "u1", "old"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("apply: got %v, want a conflict", err)
+	}
+	if items := f.list(t); len(items) != 0 || f.repo.ByID["old"].Status != domain.SuggestionSuperseded {
+		t.Fatalf("got %+v and status %s, want none and superseded", items, f.repo.ByID["old"].Status)
+	}
+}
+
+func TestTemplatesSuggestAndDoNotJudge(t *testing.T) {
+	f := newSuggestionFixture()
+	for _, id := range []string{"new", "above", "below"} {
+		f.category(id, true)
+	}
+	f.allocate("above", 100_000)
+	f.allocate("below", 1_000_000)
+	f.spend("new", 300_000, july(1))
+	f.spend("above", 600_000, july(1))
+	f.spend("below", 30_000, july(1))
+	want := map[string]string{
+		"new":   "Rata-rata pengeluaran Nama new Rp100.000 per bulan, dan belum ada alokasinya. Bisa dipertimbangkan alokasi Rp100.000 agar pengeluaran ini ikut terpantau.",
+		"above": "Rata-rata pengeluaran Nama above Rp200.000 per bulan, sedangkan alokasinya Rp100.000. Bisa dipertimbangkan alokasi Rp200.000 agar lebih sesuai kebiasaanmu.",
+		"below": "Rata-rata pengeluaran Nama below Rp10.000 per bulan, sedangkan alokasinya Rp1.000.000. Bisa dipertimbangkan alokasi Rp10.000, sehingga sisanya tersedia untuk kebutuhan lain.",
+	}
+	items := f.list(t)
+	if len(items) != len(want) {
+		t.Fatalf("got %d suggestions, want %d", len(items), len(want))
+	}
+	for _, item := range items {
+		if item.Explanation != want[item.CategoryID] {
+			t.Errorf("got  %s\nwant %s", item.Explanation, want[item.CategoryID])
+		}
+	}
+}
+
+// Average 1.500.000, allocated 1.000.000, suggested 1.500.000.
+func TestAITextMayOnlyRepeatTheFacts(t *testing.T) {
+	shown := []string{
+		"Pengeluaranmu sekitar Rp1.500.000 per bulan, di atas alokasi Rp1.000.000.",
+		"Pengeluaranmu Rp 1500000 per bulan.",
+		"Pengeluaranmu 1,5 juta per bulan, alokasinya 1 juta.",
+		"Pengeluaranmu 1.5 jt per bulan, alokasinya 1000 ribu.",
+		"Pengeluaranmu Rp1,50juta per bulan, alokasinya 1.000rb.",
+		"Alokasi Tempat Tinggal bisa disesuaikan dengan kebiasaanmu.",
+	}
+	rejected := []string{
+		"Naikkan alokasi ke Rp9.000.000.",
+		"Naikkan alokasi ke 9000000.",
+		"Naikkan alokasi ke 1,6 juta.",
+		"Naikkan alokasi ke 15 juta.",
+		"Naikkan alokasi ke 1.500.000 juta.",
+		"Naikkan alokasi ke 1,5.",
+		"Naikkan alokasi ke 1 500 000.",
+		"Naikkan alokasi ke 1.500.00.",
+		"Naikkan alokasi ke 1.500.000.000.",
+		"Naikkan alokasi ke 99999999999999999999999.",
+		"Naikkan alokasi ke dua juta.",
+		"Naikkan alokasi ke sejuta.",
+		"Naikkan alokasi ke satu setengah juta.",
+		"Naikkan alokasi ke seratus ribu.",
+		"Naikkan alokasi dua kali lipat.",
+		"Antara 1 dan 1,5 juta.", // "1" alone is not an amount from the facts
+		"Naik 50% dari alokasi.",
+		"Naik 50 persen dari alokasi.",
+		"Naik separuh dari alokasi.",
+		"Naik ½ dari alokasi.",
+		"Naikkan ke Rp１５００００.",
+		"Naikkan ke ٣ juta.",
+		"Naikkan ke $1500000.",
+		"Naikkan ke 1.500.000. Sisanya bisa diinvestasikan.",
+		"Sisanya pasti untung.",
+		"KEUNTUNGANNYA besar.",
+		"Beli saham atau reksa dana.",
+		"Simpan di deposito dengan bunga tinggi.",
+		"Beli emas.",
+		"Dapatkan imbal hasil.",
+		"Get a great return.",
+		"Dapatkan prоfit.", // the o is Cyrillic
+	}
+	newFixture := func(text string) *suggestionFixture {
+		f := newSuggestionFixture()
+		f.consent()
+		f.explainer.text = text
+		f.category("food", true)
+		f.allocate("food", 1_000_000)
+		f.spend("food", 4_500_000, july(1))
+		return f
+	}
+	for want, texts := range map[domain.ExplanationSource][]string{domain.ExplanationAI: shown, domain.ExplanationTemplate: rejected} {
+		for _, text := range texts {
+			t.Run(text, func(t *testing.T) {
+				f := newFixture(text)
+				if item := f.list(t)[0]; item.Source != want || (want == domain.ExplanationAI) != (item.Explanation == text) {
+					t.Errorf("new text: shown %q from %s, want %s", item.Explanation, item.Source, want)
+				}
+				// Text stored before it was checked, met by a listing without AI.
+				f = newFixture("")
+				id := f.list(t)[0].ID
+				stored := f.repo.ByID[id]
+				if stored.AIExplanation != "" {
+					t.Fatal("an unusable text was stored")
+				}
+				stored.AIExplanation = text
+				f.repo.ByID[id] = stored
+				if item := f.list(t)[0]; item.Source != want {
+					t.Errorf("stored text: shown %q from %s, want %s", item.Explanation, item.Source, want)
+				}
+			})
+		}
 	}
 }
 
@@ -451,7 +686,7 @@ func TestConcurrentListsShareOneExplanationCall(t *testing.T) {
 
 func TestAIOutputIsSanitized(t *testing.T) {
 	cases := map[string]struct{ raw, want string }{
-		"control and bidi characters": {"Naik\x00kan\u202e\n\n alokasi\t\x1b[31mini\u200b.", "Naikkan alokasi [31mini."},
+		"control and bidi characters": {"Naik\x00kan\u202e\n\n alokasi\t\x1b[mini\u200b.", "Naikkan alokasi [mini."},
 		"invalid UTF-8":               {"a\xffb", "ab"},
 		"capped on a rune boundary":   {strings.Repeat("é", 400), strings.Repeat("é", 300)},
 	}
