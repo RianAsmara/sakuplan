@@ -212,10 +212,11 @@ type safeToSpendResponse struct {
 	Daily                      domain.Money `json:"daily"`
 	DaysRemaining              int          `json:"days_remaining"`
 	RiskLevel                  string       `json:"risk_level"`
+	AwaitingIncome             bool         `json:"awaiting_income"`
 }
 
 func mapSafeToSpend(v domain.SafeToSpend) safeToSpendResponse {
-	return safeToSpendResponse{LiquidBalance: v.LiquidBalance, UpcomingBills: v.UpcomingBills, RemainingSavingsCommitment: v.RemainingSavingsCommitment, MinimumBuffer: v.MinimumBuffer, UntilPayday: v.UntilPayday, Daily: v.Daily, DaysRemaining: v.DaysRemaining, RiskLevel: v.RiskLevel}
+	return safeToSpendResponse{LiquidBalance: v.LiquidBalance, UpcomingBills: v.UpcomingBills, RemainingSavingsCommitment: v.RemainingSavingsCommitment, MinimumBuffer: v.MinimumBuffer, UntilPayday: v.UntilPayday, Daily: v.Daily, DaysRemaining: v.DaysRemaining, RiskLevel: v.RiskLevel, AwaitingIncome: v.AwaitingIncome}
 }
 
 type recommendationResponse struct {
@@ -266,6 +267,7 @@ type dashboardResponse struct {
 	SafeToSpendToday       domain.Money            `json:"safe_to_spend_today"`
 	SafeToSpendUntilPayday domain.Money            `json:"safe_to_spend_until_payday"`
 	DaysUntilPayday        int                     `json:"days_until_payday"`
+	AwaitingIncome         bool                    `json:"awaiting_income"`
 	BudgetTotal            domain.Money            `json:"budget_total"`
 	BudgetUsed             domain.Money            `json:"budget_used"`
 	BudgetRemaining        domain.Money            `json:"budget_remaining"`
@@ -289,7 +291,7 @@ func mapDashboard(v domain.Dashboard) dashboardResponse {
 	}
 	return dashboardResponse{
 		LiquidBalance: v.LiquidBalance, SafeToSpendToday: v.SafeToSpendToday, SafeToSpendUntilPayday: v.SafeToSpendUntilPayday,
-		DaysUntilPayday: v.DaysUntilPayday, BudgetTotal: v.BudgetTotal, BudgetUsed: v.BudgetUsed, BudgetRemaining: v.BudgetRemaining,
+		DaysUntilPayday: v.DaysUntilPayday, AwaitingIncome: v.AwaitingIncome, BudgetTotal: v.BudgetTotal, BudgetUsed: v.BudgetUsed, BudgetRemaining: v.BudgetRemaining,
 		UpcomingBill: upcoming, Goals: goals, TopCategories: topCategories,
 	}
 }

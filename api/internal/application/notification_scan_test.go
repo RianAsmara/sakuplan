@@ -86,7 +86,7 @@ func TestScanReachesUsersBehindAPageOfSlowOnes(t *testing.T) {
 			slow[id] = true
 		}
 		clock := testkit.Clock{Time: time.Date(2026, 7, 20, 2, 0, 0, 0, time.UTC)}
-		planning := application.NewPlanningService(f.accounts, f.budgets, f.bills, f.goals, clock)
+		planning := application.NewPlanningService(f.accounts, f.budgets, f.bills, f.goals, f.txs, clock)
 		svc := application.NewNotificationService(f.repo, slowUsers{f.users, slow}, f.budgets, f.bills, f.goals, f.categories, f.txs, planning, clock, &testkit.IDs{})
 		jobs := testkit.NewJobs()
 

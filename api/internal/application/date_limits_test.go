@@ -47,7 +47,7 @@ func TestBudgetPeriodIsAtMost366Days(t *testing.T) {
 func TestCashFlowTrendIsAtMost366Points(t *testing.T) {
 	start := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC) // a Monday
 	accounts, budgets, bills, goals, clock := testkit.NewAccounts(), testkit.NewBudgets(), &testkit.Bills{}, testkit.NewGoals(), testkit.Clock{Time: start}
-	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
+	planning := application.NewPlanningService(accounts, budgets, bills, goals, testkit.NewTransactions(nil), clock)
 	svc := application.NewReportingService(accounts, budgets, bills, goals, testkit.NewCategories(), testkit.NewTransactions(accounts), planning, clock)
 	for groupBy, last := range map[string]time.Time{ // the last day of the 366th point
 		"day":   start.AddDate(0, 0, 365),

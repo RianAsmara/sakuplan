@@ -35,7 +35,7 @@ func newInboxServer() inboxFixture {
 	budgets.ByID["bp"] = domain.BudgetPeriod{ID: "bp", UserID: "u1", Status: domain.BudgetActive, ExpectedIncome: 1_000_000, StartDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC)}
 	txs.ByID["t1"] = domain.Transaction{ID: "t1", UserID: "u1", Type: domain.TransactionExpense, CategoryID: "food", Amount: 55_000, OccurredAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}
 
-	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
+	planning := application.NewPlanningService(accounts, budgets, bills, goals, txs, clock)
 	budgetService := application.NewBudgetService(budgets, categories, bills, &testkit.Audits{}, testkit.UOW{}, clock, ids)
 	server := NewServer(Services{
 		Budgets:       budgetService,

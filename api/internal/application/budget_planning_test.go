@@ -19,7 +19,7 @@ func TestSafeToSpendProtectsBillsSavingsAndBuffer(t *testing.T) {
 	goals := testkit.NewGoals()
 	goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u", TargetAmount: 9000000, MonthlyCommitment: 500000, Status: domain.GoalActive}
 	budgets := testkit.NewBudgets()
-	svc := application.NewPlanningService(accounts, budgets, bills, goals, testkit.Clock{Time: time.Date(2026, 7, 24, 12, 0, 0, 0, time.FixedZone("WIB", 7*3600))})
+	svc := application.NewPlanningService(accounts, budgets, bills, goals, testkit.NewTransactions(nil), testkit.Clock{Time: time.Date(2026, 7, 24, 12, 0, 0, 0, time.FixedZone("WIB", 7*3600))})
 	got, err := svc.SafeToSpend(context.Background(), domain.User{ID: "u", Payday: 25, MinimumBuffer: 250000}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestRecommendationAllocatesRemainderWhenLastSortedCategoryIsLocked(t *testi
 func TestSafeToSpendUsesUserTimezone(t *testing.T) {
 	accounts := testkit.NewAccounts()
 	_, _ = accounts.Create(context.Background(), domain.FinancialAccount{ID: "a", UserID: "u", InitialBalance: 1_000_000, Spendable: true})
-	service := application.NewPlanningService(accounts, testkit.NewBudgets(), &testkit.Bills{}, testkit.NewGoals(), testkit.Clock{
+	service := application.NewPlanningService(accounts, testkit.NewBudgets(), &testkit.Bills{}, testkit.NewGoals(), testkit.NewTransactions(nil), testkit.Clock{
 		Time: time.Date(2026, 7, 24, 18, 0, 0, 0, time.UTC), // 25 July 01:00 WIB
 	})
 	got, err := service.SafeToSpend(context.Background(), domain.User{ID: "u", Payday: 25, Timezone: "Asia/Jakarta"}, time.Time{})

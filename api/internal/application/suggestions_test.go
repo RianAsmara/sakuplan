@@ -254,15 +254,15 @@ func TestSuggestionsLeaveBillsAlone(t *testing.T) {
 	}
 	f.bill("rent", "home", 600_000, july(1), july(31))
 	f.bill("pulsa", "phone", 100_000, july(1))
-	f.allocate("phone", 100_000) // meant for the bill, although it looks unused
+	f.allocate("phone", 100_000) // not needed: the bill is reserved by itself
 	f.spend("home", 30_000, july(2))
 	f.spend("food", 600_000, july(1)) // 200.000 does not fit
 	f.spend("fun", 510_000, july(1))  // 170.000 fits, also with the 10.000 for home
 
 	// 980.000 - 600.000 rent - 100.000 pulsa - 100.000 allocated = 180.000 free.
 	items := f.list(t)
-	if len(items) != 2 || items[0].CategoryID != "fun" || items[0].SuggestedAmount != 170_000 || items[1].CategoryID != "home" || items[1].SuggestedAmount != 10_000 {
-		t.Fatalf("got %+v, want 170.000 for fun and 10.000 for home", items)
+	if len(items) != 3 || items[0].CategoryID != "fun" || items[0].SuggestedAmount != 170_000 || items[1].CategoryID != "home" || items[1].SuggestedAmount != 10_000 || items[2].CategoryID != "phone" || items[2].SuggestedAmount != 0 {
+		t.Fatalf("got %+v, want 170.000 for fun, 10.000 for home and 0 for phone", items)
 	}
 
 	// A bill added after listing takes the room away.

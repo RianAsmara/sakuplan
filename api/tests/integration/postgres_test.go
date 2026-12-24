@@ -278,7 +278,7 @@ func TestPostgresReportingQueries(t *testing.T) {
 
 	// The dashboard shows the bill due first; inactive bills are excluded even if earlier.
 	goals := postgres.NewGoalRepo(store)
-	reporting := application.NewReportingService(accounts, budgets, bills, goals, categories, transactions, application.NewPlanningService(accounts, budgets, bills, goals, clock), clock)
+	reporting := application.NewReportingService(accounts, budgets, bills, goals, categories, transactions, application.NewPlanningService(accounts, budgets, bills, goals, transactions, clock), clock)
 	dashboard, err := reporting.Dashboard(ctx, user, now)
 	if err != nil {
 		t.Fatal(err)

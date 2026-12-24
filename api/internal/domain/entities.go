@@ -319,4 +319,6 @@ type SafeToSpend struct {
 	Daily                      Money
 	DaysRemaining              int
 	RiskLevel                  string
+	// AwaitingIncome tells that no income came in around or since the last payday.
+	AwaitingIncome bool
 }

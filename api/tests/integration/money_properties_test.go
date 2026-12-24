@@ -47,7 +47,7 @@ func newHousehold(t *testing.T, store *postgres.Store, seed uint64) *household {
 	h.moneyWorld = newMoneyWorld(t, store, start.Add(time.Duration(rng.IntN(14*24*60))*time.Minute))
 	h.user.Timezone, h.user.Payday, h.user.MinimumBuffer = zone.String(), 1+rng.IntN(31), domain.Money(rng.IntN(3)*123_457)
 	h.model = &moneyModel{zone: zone, now: h.now, payday: h.user.Payday, buffer: h.user.MinimumBuffer}
-	h.model.accounts = []modelAccount{{id: h.cash.ID, opening: openingBalance, liquid: true}}
+	h.model.accounts = []modelAccount{{id: h.cash.ID, created: h.now, opening: openingBalance, liquid: true}}
 	h.addAccount(true)
 	h.addAccount(false)
 	return h
@@ -94,7 +94,7 @@ func (h *household) addAccount(liquid bool) {
 	h.logf("add an account with %d, spendable %t", opening, liquid)
 	a, err := h.accounts.Create(h.ctx, domain.FinancialAccount{ID: h.ids.New(), UserID: h.user.ID, Name: h.ids.New(), Type: domain.AccountBank, Currency: "IDR", InitialBalance: opening, Spendable: liquid, CreatedAt: h.now, UpdatedAt: h.now})
 	h.must(err)
-	h.model.accounts = append(h.model.accounts, modelAccount{id: a.ID, opening: opening, liquid: liquid})
+	h.model.accounts = append(h.model.accounts, modelAccount{id: a.ID, created: h.now, opening: opening, liquid: liquid})
 }
 
 func (h *household) account() modelAccount {
@@ -149,6 +149,11 @@ func (h *household) contribution() (moneyRequest, bool) {
 	goal, account, amount, at := goals[h.rng.IntN(len(goals))], h.account(), h.amount(), h.moment()
 	if need := h.model.goalNeeds(goal); need > 0 && h.rng.IntN(2) == 0 {
 		at, amount = h.now, min(amount, need)
+	}
+	for _, a := range h.model.accounts {
+		if !a.liquid && !a.archived && h.rng.IntN(3) == 0 {
+			account = a
+		}
 	}
 	in := application.ContributeInput{GoalID: goal.id, AccountID: account.id, Amount: amount, OccurredAt: at, IdempotencyKey: h.ids.New()}
 	return moneyRequest{fmt.Sprintf("contribute %d at %s", amount, at.In(h.model.zone).Format(time.DateTime)), func() (string, error) {
@@ -274,12 +279,23 @@ func (h *household) step() (untilPaydayUnchangedBy string) {
 		}
 	case 9, 10:
 		if r, ok := h.contribution(); ok {
-			committed := h.allLiquid(r.move) && r.move.at.Equal(h.now) && slices.ContainsFunc(h.model.goals, func(g modelGoal) bool {
+			liquid := h.allLiquid(r.move)
+			missing := domain.Money(0)
+			for _, g := range h.model.goals {
+				if g.id == r.move.goal {
+					missing = g.target - h.model.saved(g.id, anyDay) - r.move.saved
+				}
+			}
+			outsideTarget := missing >= h.model.goalCommitment(r.move.goal)
+			committed := liquid && r.move.at.Equal(h.now) && slices.ContainsFunc(h.model.goals, func(g modelGoal) bool {
 				return g.id == r.move.goal && r.move.saved <= h.model.goalNeeds(g)
 			})
 			h.do(r)
 			if committed {
 				return "contributing within the commitment"
+			}
+			if !liquid && outsideTarget {
+				return "contributing from savings, far from the target"
 			}
 		}
 	case 11, 12:
@@ -360,7 +376,7 @@ func (h *household) shown(rangeStart, rangeEnd string) moneyFigures {
 	h.must(err)
 	dashboard, err := h.reporting.Dashboard(h.ctx, h.user, h.now)
 	h.must(err)
-	if dashboard.LiquidBalance != safe.LiquidBalance || dashboard.SafeToSpendToday != safe.Daily || dashboard.SafeToSpendUntilPayday != safe.UntilPayday || dashboard.BudgetRemaining != dashboard.BudgetTotal-dashboard.BudgetUsed {
+	if dashboard.LiquidBalance != safe.LiquidBalance || dashboard.SafeToSpendToday != safe.Daily || dashboard.SafeToSpendUntilPayday != safe.UntilPayday || dashboard.AwaitingIncome != safe.AwaitingIncome || dashboard.BudgetRemaining != dashboard.BudgetTotal-dashboard.BudgetUsed {
 		h.t.Fatalf("dashboard %+v disagrees with safe-to-spend %+v\n%s", dashboard, safe, h.history())
 	}
 	out.Safe, out.DaysUntilPayday, out.BudgetTotal, out.BudgetUsed = safe, dashboard.DaysUntilPayday, dashboard.BudgetTotal, dashboard.BudgetUsed
@@ -474,7 +490,7 @@ func TestPostgresMoneyFiguresMatchAnIndependentCalculation(t *testing.T) {
 	})
 	// A rule that never came up was not tested.
 	t.Logf("until_payday stayed the same: %v", invariants)
-	for _, name := range []string{"paying a reserved bill", "contributing within the commitment", "a transfer between liquid accounts"} {
+	for _, name := range []string{"paying a reserved bill", "contributing within the commitment", "contributing from savings, far from the target", "a transfer between liquid accounts"} {
 		if invariants[name] < 10 {
 			t.Errorf("%s came up only %d times", name, invariants[name])
 		}

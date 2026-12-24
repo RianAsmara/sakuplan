@@ -19,7 +19,7 @@ func reportingFixture(now time.Time) (*application.ReportingService, *applicatio
 	bills := &testkit.Bills{}
 	goals := testkit.NewGoals()
 	clock := testkit.Clock{Time: now}
-	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
+	planning := application.NewPlanningService(accounts, budgets, bills, goals, txs, clock)
 	svc := application.NewReportingService(accounts, budgets, bills, goals, categories, txs, planning, clock)
 	return svc, planning, accounts, categories, txs, budgets, bills, goals
 }
@@ -372,4 +372,41 @@ func TestExportIncludesAllSectionsAndConsent(t *testing.T) {
 	if got.GeneratedAt.IsZero() {
 		t.Fatal("expected GeneratedAt to be set")
 	}
+}
+
+// Rent 1.000.000 is a bill; Tempat Tinggal has an allocation of 581.818. Paying
+// the rent uses none of it, but is an expense everywhere else.
+func TestPayingABillDoesNotUseItsCategorysAllocation(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	svc, _, accounts, categories, txs, budgets, bills, _ := reportingFixture(now)
+	txs.Bills = bills
+	ctx, user := context.Background(), domain.User{ID: "u1", Payday: 25}
+	_, _ = accounts.Create(ctx, domain.FinancialAccount{ID: "a1", UserID: "u1", Spendable: true, InitialBalance: 5_000_000})
+	expenseCategory(categories, "home", "Tempat Tinggal")
+	day := func(d int) time.Time { return time.Date(2026, 7, d, 0, 0, 0, 0, time.UTC) }
+	budgets.ByID["b1"] = domain.BudgetPeriod{ID: "b1", UserID: "u1", StartDate: day(1), EndDate: day(31), Status: domain.BudgetActive, Allocations: []domain.BudgetAllocation{{CategoryID: "home", Amount: 581_818}}}
+	expenseTxn(txs, "rent", "u1", "home", 1_000_000, day(10))
+	bills.Occurrences = []domain.BillOccurrence{{ID: "o", BillID: "kos", UserID: "u1", DueDate: day(10), TransactionID: "rent"}}
+
+	check := func(used, spent domain.Money) {
+		t.Helper()
+		dashboard, err := svc.Dashboard(ctx, user, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := svc.CashFlow(ctx, user, application.CashFlowInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dashboard.BudgetUsed != used || dashboard.BudgetRemaining != 581_818-used || dashboard.TopCategories[0].Amount != spent {
+			t.Errorf("dashboard: %+v, want %d used of the budget and %d spent", dashboard, used, spent)
+		}
+		line := report.BudgetVsActual[0]
+		if line.Actual != used || line.Variance != used-581_818 || report.Expenses != spent || report.CategoryBreakdown[0].Amount != spent {
+			t.Errorf("report: %+v, want %d used of the budget and %d spent", report, used, spent)
+		}
+	}
+	check(0, 1_000_000)
+	expenseTxn(txs, "lamp", "u1", "home", 50_000, day(11))
+	check(50_000, 1_050_000)
 }

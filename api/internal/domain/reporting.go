@@ -7,6 +7,7 @@ type Dashboard struct {
 	SafeToSpendToday       Money
 	SafeToSpendUntilPayday Money
 	DaysUntilPayday        int
+	AwaitingIncome         bool
 	BudgetTotal            Money
 	BudgetUsed             Money
 	BudgetRemaining        Money

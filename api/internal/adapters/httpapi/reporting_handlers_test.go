@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +48,9 @@ func TestDashboardHTTPFlow(t *testing.T) {
 	}
 
 	resp, body := requestJSON(t, server.App(), http.MethodGet, "/v1/dashboard", token, nil)
+	if !strings.Contains(string(body), `"awaiting_income":false`) {
+		t.Errorf("no awaiting_income in %s", body)
+	}
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dashboard status=%d body=%s", resp.StatusCode, body)
 	}

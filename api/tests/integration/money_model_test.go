@@ -26,6 +26,7 @@ type moneyModel struct {
 
 type modelAccount struct {
 	id       string
+	created  time.Time
 	opening  domain.Money
 	liquid   bool
 	archived bool
@@ -189,13 +190,54 @@ func (m *moneyModel) saved(goalID string, match func(day string) bool) domain.Mo
 	return total
 }
 
+// savedSpendable is saved, leaving out accounts that are not spendable.
+func (m *moneyModel) savedSpendable(goalID string, match func(day string) bool) domain.Money {
+	total := m.saved(goalID, match)
+	for _, a := range m.accounts {
+		for _, v := range m.moves {
+			if _, from := v.change[a.id]; from && !a.liquid && !v.reversed && v.goal != "" && (goalID == "" || v.goal == goalID) && match(m.day(v.at)) {
+				total -= v.saved
+			}
+		}
+	}
+	return total
+}
+
+// awaitingIncome walks back to the last payday and looks for income from three
+// days before it. A user who opened the first account on it or later is not asked.
+func (m *moneyModel) awaitingIncome() bool {
+	payday := m.today()
+	for !isDueDay(payday, m.payday) {
+		payday = dayAfter(payday, -1)
+	}
+	opened := m.today()
+	for _, a := range m.accounts {
+		opened = min(opened, m.day(a.created))
+	}
+	for _, v := range m.moves {
+		if !v.reversed && v.income > 0 && m.day(v.at) >= dayAfter(payday, -3) {
+			return false
+		}
+	}
+	return opened < payday
+}
+
 func anyDay(string) bool { return true }
 
 func (m *moneyModel) thisMonth(day string) bool { return day[:7] == m.today()[:7] }
 
+func (m *moneyModel) goalCommitment(goalID string) domain.Money {
+	for _, g := range m.goals {
+		if g.id == goalID {
+			return g.monthly
+		}
+	}
+	return 0
+}
+
 // goalNeeds is what a goal still reserves this month.
 func (m *moneyModel) goalNeeds(g modelGoal) domain.Money {
-	need := g.monthly - m.saved(g.id, m.thisMonth)
+	need := g.monthly - m.savedSpendable(g.id, m.thisMonth)
 	if missing := g.target - m.saved(g.id, anyDay); missing < need {
 		need = missing
 	}
@@ -263,16 +305,19 @@ func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
 	safe.MinimumBuffer = m.buffer
 	if b := m.activeBudget(); b != nil {
 		inPeriod := func(day string) bool { return b.start <= day && day <= b.end }
-		if left := b.savings - m.saved("", inPeriod); left > safe.RemainingSavingsCommitment {
+		if left := b.savings - m.savedSpendable("", inPeriod); left > safe.RemainingSavingsCommitment {
 			safe.RemainingSavingsCommitment = left
 		}
 		if b.buffer > safe.MinimumBuffer {
 			safe.MinimumBuffer = b.buffer
 		}
-		spent := m.cash(inPeriod).ByCategory
-		for category, amount := range b.allocations {
+		for _, amount := range b.allocations {
 			out.BudgetTotal += amount
-			out.BudgetUsed += spent[category]
+		}
+		for _, v := range m.moves {
+			if _, allocated := b.allocations[v.category]; allocated && !v.reversed && v.bill == "" && inPeriod(m.day(v.at)) {
+				out.BudgetUsed += v.expense
+			}
 		}
 	}
 	safe.UntilPayday = safe.LiquidBalance - safe.UpcomingBills - safe.RemainingSavingsCommitment - safe.MinimumBuffer
@@ -280,6 +325,7 @@ func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
 		safe.DaysRemaining++
 	}
 	out.DaysUntilPayday = safe.DaysRemaining - 1
+	safe.AwaitingIncome = m.awaitingIncome()
 	safe.Daily = safe.UntilPayday / domain.Money(safe.DaysRemaining)
 	switch {
 	case safe.UntilPayday < 0:

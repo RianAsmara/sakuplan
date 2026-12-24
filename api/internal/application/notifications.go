@@ -169,7 +169,7 @@ func (s *NotificationService) scanBudget(ctx context.Context, scan userScan, pre
 		return err
 	}
 	start, end := datesIn(budget.StartDate, budget.EndDate, scan.now.Location())
-	spent, err := s.transactions.SpentByCategory(ctx, scan.user.ID, start, end)
+	spent, err := s.transactions.UnbilledSpentByCategory(ctx, scan.user.ID, start, end)
 	if err != nil {
 		return err
 	}

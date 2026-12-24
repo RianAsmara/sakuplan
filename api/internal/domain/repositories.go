@@ -96,16 +96,13 @@ type GoalRepository interface {
 	Update(context.Context, SavingGoal) (SavingGoal, error)
 	AddContribution(context.Context, GoalContribution) (GoalContribution, error)
 	GetContributionByTransactionID(context.Context, string, string) (GoalContribution, error)
-	// Contributions whose transaction was reversed count in none of the totals
-	// below. Periods run from start up to but not including end.
+	// Contributions whose transaction was reversed count in neither of these.
 
 	ContributedTotal(ctx context.Context, userID, goalID string) (Money, error)
-	// ContributedBetween is the total over all of the user's goals.
-	ContributedBetween(ctx context.Context, userID string, start, end time.Time) (Money, error)
-	// RemainingCommitment sums, over active goals, what is left of the monthly
-	// commitment given the contributions in the period. A goal never needs more
-	// than what is missing from its target, nor less than zero.
-	RemainingCommitment(ctx context.Context, userID string, start, end time.Time) (Money, error)
+	// SpendableByGoal totals what each goal received from spendable accounts,
+	// also ones archived by now, from start up to but not including end. Goals
+	// without any are left out.
+	SpendableByGoal(ctx context.Context, userID string, start, end time.Time) (map[string]Money, error)
 }
 
 type AuditRepository interface {

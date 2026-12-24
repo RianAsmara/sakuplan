@@ -90,7 +90,7 @@ func TestPostgresNotificationScanAndInbox(t *testing.T) {
 	// Monday, 4 days up to and including payday.
 	now := time.Date(2026, 6, 22, 9, 0, 0, 0, jakarta)
 	s := newInboxSetup(t, store, now)
-	planning := application.NewPlanningService(s.accounts, s.budgets, s.bills, s.goals, s.clock)
+	planning := application.NewPlanningService(s.accounts, s.budgets, s.bills, s.goals, s.transactions, s.clock)
 	svc := application.NewNotificationService(s.inbox, s.users, s.budgets, s.bills, s.goals, s.categories, s.transactions, planning, s.clock, s.ids)
 
 	s.activeBudget(t, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), map[string]domain.Money{foodCategory: 1_000_000, transportCategory: 100_000})

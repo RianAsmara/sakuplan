@@ -36,7 +36,7 @@ func newNotificationFixture(t *testing.T) *notificationFixture {
 	f.txs = testkit.NewTransactions(f.accounts)
 	f.repo.Users, f.repo.Transactions, f.repo.Accounts, f.repo.Bills = f.users, f.txs, f.accounts, f.bills
 	clock := testkit.Clock{Time: time.Date(2026, 7, 22, 3, 0, 0, 0, time.UTC)}
-	planning := application.NewPlanningService(f.accounts, f.budgets, f.bills, f.goals, clock)
+	planning := application.NewPlanningService(f.accounts, f.budgets, f.bills, f.goals, f.txs, clock)
 	f.svc = application.NewNotificationService(f.repo, f.users, f.budgets, f.bills, f.goals, f.categories, f.txs, planning, clock, &testkit.IDs{})
 	f.addUser("u1")
 	expenseCategory(f.categories, "food", "Makanan")
@@ -261,6 +261,20 @@ func TestScanGoalBehind(t *testing.T) {
 			t.Fatalf("expected one notification per month, got %q", got)
 		}
 	})
+}
+
+func TestScanBudgetLeavesBillPaymentsOut(t *testing.T) {
+	f := newNotificationFixture(t)
+	at := time.Date(2026, 7, 24, 9, 0, 0, 0, jakarta)
+	f.addPaidBill(at) // 200.000
+	f.txs.Bills = f.bills
+	payment := f.txs.ByID["bill-payment"]
+	payment.CategoryID = "home"
+	f.txs.ByID["bill-payment"] = payment
+	_, _ = f.categories.Create(context.Background(), domain.Category{ID: "home", UserID: "u1", Kind: domain.CategoryExpense, Name: "Tempat Tinggal"})
+	f.budgets.ByID["b"] = domain.BudgetPeriod{ID: "b", UserID: "u1", Status: domain.BudgetActive, StartDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC), Allocations: []domain.BudgetAllocation{{CategoryID: "home", Amount: 100_000}}}
+	f.scan(t, at)
+	wantMessages(t, append(f.messages(domain.NotificationBudgetExceeded), f.messages(domain.NotificationBudget80)...))
 }
 
 func TestScanWeeklySummary(t *testing.T) {

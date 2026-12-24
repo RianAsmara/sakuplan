@@ -47,7 +47,7 @@ func TestPostgresPlanningSkipsPaidBills(t *testing.T) {
 	internet := newBill("Internet", 300_000, 20, domain.BillMonthly)
 
 	billService := application.NewBillService(bills, accounts, categories, postgres.NewTransactionRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
-	planning := application.NewPlanningService(accounts, postgres.NewBudgetRepo(store), bills, postgres.NewGoalRepo(store), clock)
+	planning := application.NewPlanningService(accounts, postgres.NewBudgetRepo(store), bills, postgres.NewGoalRepo(store), postgres.NewTransactionRepo(store), clock)
 
 	before, err := planning.SafeToSpend(ctx, user, now)
 	if err != nil {

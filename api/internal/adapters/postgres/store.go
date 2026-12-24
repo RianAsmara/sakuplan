@@ -690,21 +690,23 @@ func (s *Store) GoalContributedTotal(ctx context.Context, u, g string) (domain.M
 	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(k.amount),0) FROM `+liveContributions+` WHERE k.user_id=$1 AND k.goal_id=$2`, u, g).Scan(&v)
 	return v, mapError(err)
 }
-func (s *Store) GoalContributedBetween(ctx context.Context, u string, start, end time.Time) (domain.Money, error) {
-	var v domain.Money
-	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(k.amount),0) FROM `+liveContributions+` WHERE k.user_id=$1 AND k.occurred_at >= $2 AND k.occurred_at < $3`, u, start, end).Scan(&v)
-	return v, mapError(err)
-}
-func (s *Store) RemainingGoalCommitment(ctx context.Context, u string, start, end time.Time) (domain.Money, error) {
-	var v domain.Money
-	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(GREATEST(LEAST(g.monthly_commitment-COALESCE(c.in_period,0),g.target_amount-COALESCE(c.total,0)),0)),0)
-		FROM saving_goals g
-		LEFT JOIN (
-			SELECT k.goal_id,SUM(k.amount) total,SUM(k.amount) FILTER (WHERE k.occurred_at >= $2 AND k.occurred_at < $3) in_period
-			FROM `+liveContributions+` WHERE k.user_id=$1 GROUP BY k.goal_id
-		) c ON c.goal_id=g.id
-		WHERE g.user_id=$1 AND g.status='active'`, u, start, end).Scan(&v)
-	return v, mapError(err)
+func (s *Store) GoalSpendableByGoal(ctx context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	rows, err := s.db(ctx).Query(ctx, `SELECT k.goal_id::text,SUM(k.amount) FROM `+liveContributions+` JOIN financial_accounts a ON a.id=k.account_id
+		WHERE k.user_id=$1 AND a.spendable AND k.occurred_at >= $2 AND k.occurred_at < $3 GROUP BY k.goal_id`, u, start, end)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	out := map[string]domain.Money{}
+	for rows.Next() {
+		var goalID string
+		var amount domain.Money
+		if err = rows.Scan(&goalID, &amount); err != nil {
+			return nil, mapError(err)
+		}
+		out[goalID] = amount
+	}
+	return out, mapError(rows.Err())
 }
 
 // Audit

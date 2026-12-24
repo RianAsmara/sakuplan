@@ -67,9 +67,13 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 	if err != nil {
 		return domain.Dashboard{}, err
 	}
+	unbilled, err := s.transactions.UnbilledSpentByCategory(ctx, user.ID, start, end)
+	if err != nil {
+		return domain.Dashboard{}, err
+	}
 	var budgetUsed domain.Money
 	for categoryID := range allocated {
-		budgetUsed += spent[categoryID]
+		budgetUsed += unbilled[categoryID]
 	}
 
 	categories, err := s.categories.List(ctx, user.ID, "", true)
@@ -112,6 +116,7 @@ func (s *ReportingService) Dashboard(ctx context.Context, user domain.User, at t
 		SafeToSpendToday:       sts.Daily,
 		SafeToSpendUntilPayday: sts.UntilPayday,
 		DaysUntilPayday:        sts.DaysRemaining - 1,
+		AwaitingIncome:         sts.AwaitingIncome,
 		BudgetTotal:            budgetTotal,
 		BudgetUsed:             budgetUsed,
 		BudgetRemaining:        budgetTotal - budgetUsed,
@@ -184,8 +189,12 @@ func (s *ReportingService) CashFlow(ctx context.Context, user domain.User, in Ca
 	active, err := s.budgets.GetActive(ctx, user.ID, start)
 	switch {
 	case err == nil:
+		unbilled, sumErr := s.transactions.UnbilledSpentByCategory(ctx, user.ID, start, queryEnd)
+		if sumErr != nil {
+			return domain.CashFlowReport{}, sumErr
+		}
 		for _, alloc := range active.Allocations {
-			actual := spent[alloc.CategoryID]
+			actual := unbilled[alloc.CategoryID]
 			budgetVsActual = append(budgetVsActual, domain.BudgetVsActualLine{
 				CategoryID: alloc.CategoryID,
 				Name:       names[alloc.CategoryID],

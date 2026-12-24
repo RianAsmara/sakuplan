@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/sakuplan/api/internal/domain"
@@ -15,11 +16,12 @@ type PlanningService struct {
 	budgets  domain.BudgetRepository
 	bills    domain.BillRepository
 	goals    domain.GoalRepository
+	txs      domain.TransactionRepository
 	clock    ports.Clock
 }
 
-func NewPlanningService(accounts domain.AccountRepository, budgets domain.BudgetRepository, bills domain.BillRepository, goals domain.GoalRepository, clock ports.Clock) *PlanningService {
-	return &PlanningService{accounts: accounts, budgets: budgets, bills: bills, goals: goals, clock: clock}
+func NewPlanningService(accounts domain.AccountRepository, budgets domain.BudgetRepository, bills domain.BillRepository, goals domain.GoalRepository, txs domain.TransactionRepository, clock ports.Clock) *PlanningService {
+	return &PlanningService{accounts: accounts, budgets: budgets, bills: bills, goals: goals, txs: txs, clock: clock}
 }
 
 // SafeToSpend follows docs/FINANCIAL_RULES.md.
@@ -43,9 +45,7 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
-	first, last := monthDates(at)
-	monthStart, monthEnd := datesIn(first, last, at.Location())
-	remainingSavings, err := s.goals.RemainingCommitment(ctx, user.ID, monthStart, monthEnd)
+	remainingSavings, err := s.goalCommitments(ctx, user.ID, at)
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
@@ -55,14 +55,22 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	case err == nil:
 		buffer = max(buffer, budget.MinimumBuffer)
 		start, end := datesIn(budget.StartDate, budget.EndDate, at.Location())
-		contributed, sumErr := s.goals.ContributedBetween(ctx, user.ID, start, end)
+		contributed, sumErr := s.goals.SpendableByGoal(ctx, user.ID, start, end)
 		if sumErr != nil {
 			return domain.SafeToSpend{}, sumErr
 		}
+		unmet := budget.SavingsCommitment
+		for _, amount := range contributed {
+			unmet -= amount
+		}
 		// The goals and the budget describe the same savings, so the larger
 		// commitment counts, not both.
-		remainingSavings = max(remainingSavings, budget.SavingsCommitment-contributed)
+		remainingSavings = max(remainingSavings, unmet)
 	case !errors.Is(err, domain.ErrNotFound):
+		return domain.SafeToSpend{}, err
+	}
+	awaiting, err := s.awaitingIncome(ctx, user, at)
+	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
 	liquid, err := s.accounts.LiquidBalance(ctx, user.ID)
@@ -82,7 +90,59 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	} else if daily == 0 {
 		risk = "attention"
 	}
-	return domain.SafeToSpend{LiquidBalance: liquid, UpcomingBills: unpaidBills, RemainingSavingsCommitment: remainingSavings, MinimumBuffer: buffer, UntilPayday: until, Daily: daily, DaysRemaining: days, RiskLevel: risk}, nil
+	return domain.SafeToSpend{LiquidBalance: liquid, UpcomingBills: unpaidBills, RemainingSavingsCommitment: remainingSavings, MinimumBuffer: buffer, UntilPayday: until, Daily: daily, DaysRemaining: days, RiskLevel: risk, AwaitingIncome: awaiting}, nil
+}
+
+// goalCommitments sums what is left of this month's commitment to every active
+// goal. A goal never needs more than what is missing from its target.
+func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at time.Time) (domain.Money, error) {
+	goals, err := s.goals.List(ctx, userID, true)
+	if err != nil {
+		return 0, err
+	}
+	first, last := monthDates(at)
+	start, end := datesIn(first, last, at.Location())
+	thisMonth, err := s.goals.SpendableByGoal(ctx, userID, start, end)
+	if err != nil {
+		return 0, err
+	}
+	var total domain.Money
+	for _, goal := range goals {
+		contributed, err := s.goals.ContributedTotal(ctx, userID, goal.ID)
+		if err != nil {
+			return 0, err
+		}
+		need := min(goal.MonthlyCommitment-thisMonth[goal.ID], goal.TargetAmount-contributed)
+		sum, ok := addNonNegativeMoney(total, max(need, 0))
+		if !ok {
+			return 0, domain.ErrInvalidInput
+		}
+		total = sum
+	}
+	return total, nil
+}
+
+// earlySalaryDays is how long before payday income still counts as that salary,
+// because salaries come early around weekends.
+const earlySalaryDays = 3
+
+// awaitingIncome tells whether to ask for the salary of the last payday: no
+// income is recorded for it, and it is not in the opening balance of the user's
+// first account. It changes no figure.
+func (s *PlanningService) awaitingIncome(ctx context.Context, user domain.User, at time.Time) (bool, error) {
+	payday := lastPayday(at, user.Payday)
+	accounts, err := s.accounts.List(ctx, user.ID, true)
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(accounts, func(a domain.FinancialAccount) bool {
+		return domain.CalendarDate(a.CreatedAt.In(at.Location())).Before(payday)
+	}) {
+		return false, nil
+	}
+	start, end := datesIn(payday.AddDate(0, 0, -earlySalaryDays), nextPayday(at, user.Payday), at.Location())
+	income, _, err := s.txs.CashFlowTotals(ctx, user.ID, start, end)
+	return income == 0, err
 }
 
 // billsTotal adds each bill's amount as many times as it has occurrences.
@@ -103,12 +163,25 @@ func billsTotal(bills []domain.RecurringBill, occurrences func(domain.RecurringB
 // nextPayday is the first payday, as a calendar date, strictly after the day at
 // falls on.
 func nextPayday(at time.Time, day int) time.Time {
+	payday := paydayIn(at.Year(), at.Month(), day)
+	if !payday.After(domain.CalendarDate(at)) {
+		payday = paydayIn(at.Year(), at.Month()+1, day)
+	}
+	return payday
+}
+
+// lastPayday is the latest payday up to and including the day at falls on.
+func lastPayday(at time.Time, day int) time.Time {
+	payday := paydayIn(at.Year(), at.Month(), day)
+	if payday.After(domain.CalendarDate(at)) {
+		payday = paydayIn(at.Year(), at.Month()-1, day)
+	}
+	return payday
+}
+
+func paydayIn(year int, month time.Month, day int) time.Time {
 	if day < 1 || day > 31 {
 		day = 25
 	}
-	payday := domain.DateWithClampedDay(at.Year(), at.Month(), day)
-	if !payday.After(domain.CalendarDate(at)) {
-		payday = domain.DateWithClampedDay(at.Year(), at.Month()+1, day)
-	}
-	return payday
+	return domain.DateWithClampedDay(year, month, day)
 }

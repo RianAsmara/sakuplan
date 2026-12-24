@@ -60,7 +60,7 @@ func newMoneyWorld(t *testing.T, store *postgres.Store, now time.Time) *moneyWor
 	if err != nil {
 		t.Fatal(err)
 	}
-	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
+	planning := application.NewPlanningService(accounts, budgets, bills, goals, txRepo, clock)
 	return &moneyWorld{
 		t: t, ctx: ctx, jakarta: now.Location(), now: now, clock: clock, user: user, cash: cash, ids: ids,
 		accounts: accounts, budgets: budgets, bills: bills, goals: goals,
@@ -483,6 +483,60 @@ func TestPostgresMoneyRules(t *testing.T) {
 		if _, setErr := w.saving.SetStatus(w.ctx, newMoneyWorld(t, store, now).user.ID, goal.ID, domain.GoalArchived); !errors.Is(setErr, domain.ErrNotFound) {
 			t.Errorf("another user: got %v, want not found", setErr)
 		}
+	})
+	t.Run("saving from an account that is not spendable leaves the commitment (GOAL-003)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.activeBudget(400_000, 0)
+		goal := w.goal(300_000)
+		savings, createErr := w.accounts.Create(w.ctx, domain.FinancialAccount{ID: w.ids.New(), UserID: w.user.ID, Name: "Tabungan", Type: domain.AccountBank, Currency: "IDR", InitialBalance: 500_000, CreatedAt: now, UpdatedAt: now})
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		w.wantUntilPayday(600_000) // 1.000.000 - max(300.000, 400.000)
+		c, saveErr := w.saving.Contribute(w.ctx, w.user.ID, application.ContributeInput{GoalID: goal.ID, AccountID: savings.ID, Amount: 100_000, OccurredAt: now, IdempotencyKey: w.ids.New()})
+		if saveErr != nil {
+			t.Fatal(saveErr)
+		}
+		w.wantUntilPayday(600_000)
+		if total, totalErr := w.goals.ContributedTotal(w.ctx, w.user.ID, goal.ID); totalErr != nil || total != 100_000 {
+			t.Errorf("toward the target: got %d, %v, want 100.000", total, totalErr)
+		}
+		w.reverse(c.TransactionID)
+		w.wantUntilPayday(600_000)
+		w.contribute(goal.ID, 100_000, now)
+		w.wantUntilPayday(600_000) // 900.000 - max(200.000, 300.000)
+	})
+	t.Run("paying a bill does not use its category's allocation (BUD-005)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.activeBudget(0, 200_000)
+		bill := w.bill(150_000, 20, now)
+		if _, payErr := w.paying.MarkPaid(w.ctx, w.user.ID, application.MarkBillPaidInput{BillID: bill.ID, DueDate: time.Date(2026, 8, 20, 0, 0, 0, 0, jakarta), IdempotencyKey: "pay-in-budget", Timezone: w.user.Timezone}); payErr != nil {
+			t.Fatal(payErr)
+		}
+		dashboard, dashErr := w.reporting.Dashboard(w.ctx, w.user, now)
+		report, reportErr := w.reporting.CashFlow(w.ctx, w.user, application.CashFlowInput{})
+		if dashErr != nil || reportErr != nil {
+			t.Fatal(dashErr, reportErr)
+		}
+		if dashboard.BudgetUsed != 0 || report.BudgetVsActual[0].Actual != 0 || report.Expenses != 150_000 {
+			t.Errorf("got %d used, %d actual and %d expenses, want 0, 0 and 150.000", dashboard.BudgetUsed, report.BudgetVsActual[0].Actual, report.Expenses)
+		}
+	})
+	t.Run("the salary is asked for from payday until it is recorded", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now) // first account on 5 August
+		awaiting := func(at time.Time, want bool) {
+			t.Helper()
+			w.now, w.clock.now = at, at
+			got, figureErr := w.planning.SafeToSpend(w.ctx, w.user, at)
+			if figureErr != nil || got.AwaitingIncome != want {
+				t.Errorf("on %s: got %t, %v, want %t", at.Format(time.DateOnly), got.AwaitingIncome, figureErr, want)
+			}
+		}
+		awaiting(now, false) // the payday of 25 July came before the account
+		awaiting(time.Date(2026, 8, 25, 0, 0, 0, 0, jakarta), true)
+		w.income(1_000)
+		awaiting(time.Date(2026, 8, 25, 0, 0, 1, 0, jakarta), false)
+		awaiting(time.Date(2026, 9, 25, 0, 0, 0, 0, jakarta), true)
 	})
 	t.Run("a report with only a start date runs to the end of the month", func(t *testing.T) {
 		w := newMoneyWorld(t, store, now)

@@ -207,11 +207,8 @@ func (r *GoalRepo) GetContributionByTransactionID(c context.Context, u, id strin
 func (r *GoalRepo) ContributedTotal(c context.Context, u, id string) (domain.Money, error) {
 	return r.s.GoalContributedTotal(c, u, id)
 }
-func (r *GoalRepo) ContributedBetween(c context.Context, u string, start, end time.Time) (domain.Money, error) {
-	return r.s.GoalContributedBetween(c, u, start, end)
-}
-func (r *GoalRepo) RemainingCommitment(c context.Context, u string, start, end time.Time) (domain.Money, error) {
-	return r.s.RemainingGoalCommitment(c, u, start, end)
+func (r *GoalRepo) SpendableByGoal(c context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	return r.s.GoalSpendableByGoal(c, u, start, end)
 }
 
 type AuditRepo struct{ s *Store }

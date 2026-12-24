@@ -642,6 +642,7 @@ type Goals struct {
 	Items         map[string]domain.SavingGoal
 	Contributions []domain.GoalContribution
 	Transactions  *Transactions
+	Accounts      *Accounts // decides which contributions are spendable; nil means all
 }
 
 func NewGoals() *Goals { return &Goals{Items: map[string]domain.SavingGoal{}} }
@@ -683,32 +684,28 @@ func (r *Goals) GetContributionByTransactionID(_ context.Context, userID, transa
 }
 
 // contributed adds up live contributions; zero times leave the period open.
-func (r *Goals) contributed(u, g string, start, end time.Time) domain.Money {
+func (r *Goals) live(u string) []domain.GoalContribution {
+	return slices.DeleteFunc(slices.Clone(r.Contributions), func(c domain.GoalContribution) bool {
+		return c.UserID != u || r.Transactions != nil && r.Transactions.ByID[c.TransactionID].ReversedByID != ""
+	})
+}
+func (r *Goals) ContributedTotal(_ context.Context, u, g string) (domain.Money, error) {
 	var t domain.Money
-	for _, c := range r.Contributions {
-		if r.Transactions != nil && r.Transactions.ByID[c.TransactionID].ReversedByID != "" {
-			continue
-		}
-		if c.UserID == u && (g == "" || c.GoalID == g) && !c.OccurredAt.Before(start) && (end.IsZero() || c.OccurredAt.Before(end)) {
+	for _, c := range r.live(u) {
+		if c.GoalID == g {
 			t += c.Amount
 		}
 	}
-	return t
+	return t, nil
 }
-func (r *Goals) ContributedTotal(_ context.Context, u, g string) (domain.Money, error) {
-	return r.contributed(u, g, time.Time{}, time.Time{}), nil
-}
-func (r *Goals) ContributedBetween(_ context.Context, u string, start, end time.Time) (domain.Money, error) {
-	return r.contributed(u, "", start, end), nil
-}
-func (r *Goals) RemainingCommitment(_ context.Context, u string, start, end time.Time) (domain.Money, error) {
-	var t domain.Money
-	for _, g := range r.Items {
-		if g.UserID == u && g.Status == domain.GoalActive {
-			t += max(min(g.MonthlyCommitment-r.contributed(u, g.ID, start, end), g.TargetAmount-r.contributed(u, g.ID, time.Time{}, time.Time{})), 0)
+func (r *Goals) SpendableByGoal(_ context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	out := map[string]domain.Money{}
+	for _, c := range r.live(u) {
+		if (r.Accounts == nil || r.Accounts.ByID[c.AccountID].Spendable) && !c.OccurredAt.Before(start) && c.OccurredAt.Before(end) {
+			out[c.GoalID] += c.Amount
 		}
 	}
-	return t, nil
+	return out, nil
 }
 
 type Audits struct{ Events []domain.AuditEvent }

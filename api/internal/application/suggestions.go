@@ -174,12 +174,8 @@ func (s *SuggestionService) candidates(ctx context.Context, budget domain.Budget
 	if err != nil {
 		return nil, 0, err
 	}
-	billed := make(map[string]bool, len(bills))
-	for _, bill := range bills {
-		billed[bill.CategoryID] = true
-	}
 	free = -shortfall.Shortfall
-	return suggestAllocations(budget, averages, categories, billed, free), free, nil
+	return suggestAllocations(budget, averages, categories, free), free, nil
 }
 
 // monthlyAverages is expense per category over the previous three complete
@@ -229,9 +225,8 @@ func ceilDiv(value, divisor domain.Money) domain.Money {
 // suggestAllocations is the deterministic engine. A nil averages map means no
 // complete month of history and gives no suggestions. Increases come first, then
 // reductions, each with the largest change first. Every increase fits in free by
-// itself. Categories with a bill are never reduced: their allocation may be
-// meant for the bill, whose payments are not part of the averages.
-func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.Money, categories map[string]domain.Category, billed map[string]bool, free domain.Money) []domain.BudgetSuggestion {
+// itself.
+func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.Money, categories map[string]domain.Category, free domain.Money) []domain.BudgetSuggestion {
 	if averages == nil {
 		return nil
 	}
@@ -253,7 +248,7 @@ func suggestAllocations(budget domain.BudgetPeriod, averages map[string]domain.M
 		case exists && average-current > current/10:
 			v.ReasonCode = domain.ReasonSpendingAbove
 		// Rounding up can pass a small allocation; that would not be a reduction.
-		case exists && !billed[categoryID] && average < current-average && v.SuggestedAmount < current:
+		case exists && average < current-average && v.SuggestedAmount < current:
 			v.ReasonCode = domain.ReasonSpendingBelow
 			reductions = append(reductions, v)
 			continue

@@ -46,7 +46,7 @@ func TestPostgresCashFlowBucketsUseTheReportTimezone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	planning := application.NewPlanningService(accounts, budgets, bills, goals, clock)
+	planning := application.NewPlanningService(accounts, budgets, bills, goals, transactions, clock)
 	reporting := application.NewReportingService(accounts, budgets, bills, goals, categories, transactions, planning, clock)
 	for _, groupBy := range []string{"day", "week", "month"} {
 		report, err := reporting.CashFlow(ctx, user, application.CashFlowInput{GroupBy: groupBy})

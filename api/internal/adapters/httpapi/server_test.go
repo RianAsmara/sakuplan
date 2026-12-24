@@ -74,7 +74,7 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 	budgetService := application.NewBudgetService(budgets, categories, bills, audits, testkit.UOW{}, clock, ids)
 	billService := application.NewBillService(bills, accounts, categories, transactions, audits, testkit.UOW{}, clock, ids)
 	goalService := application.NewGoalService(goals, accounts, transactions, audits, testkit.UOW{}, clock, ids)
-	planningService := application.NewPlanningService(accounts, budgets, bills, goals, clock)
+	planningService := application.NewPlanningService(accounts, budgets, bills, goals, transactions, clock)
 	recommendationService := application.NewRecommendationService(categories, bills, clock)
 	reportingService := application.NewReportingService(accounts, budgets, bills, goals, categories, transactions, planningService, clock)
 
