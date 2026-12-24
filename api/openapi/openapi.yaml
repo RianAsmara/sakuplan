@@ -696,6 +696,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SafeToSpend' }
+  /v1/planning/buffer-release:
+    post:
+      tags: [Planning]
+      operationId: releaseBuffer
+      description: >-
+        Makes the buffer available to spend until the next payday. Releasing it again
+        in the same cycle changes nothing.
+      responses:
+        '200':
+          description: The new safe-to-spend calculation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SafeToSpend' }
+    delete:
+      tags: [Planning]
+      operationId: restoreBuffer
+      description: Protects the buffer again. Changes nothing when it is not released.
+      responses:
+        '200':
+          description: The new safe-to-spend calculation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SafeToSpend' }
   /v1/planning/recommendations:
     post:
       tags: [Planning]
@@ -1026,6 +1049,14 @@ components:
         category_id: { type: string, format: uuid }
         account_id: { type: string, format: uuid }
         reminder_days: { type: integer, minimum: 0, maximum: 90 }
+        first_due_date:
+          type: string
+          format: date
+          description: >-
+            The first due date that is owed. In the past for an overdue bill, or later
+            than the next one when that is already paid. It must fall on due_day, or on
+            the last day of a month without it, and be at most 366 days from today.
+            Default: the first due date on or after the day the bill is added.
     UpdateBillRequest:
       type: object
       required: [active]
@@ -1035,7 +1066,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/CreateBillRequest'
         - type: object
-          required: [id, active, created_at, updated_at]
+          required: [id, active, first_due_date, created_at, updated_at]
           properties:
             id: { type: string, format: uuid }
             active: { type: boolean }
@@ -1096,7 +1127,9 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         target_amount: { $ref: '#/components/schemas/Money' }
         target_date: { type: string, format: date-time }
-        monthly_commitment: { $ref: '#/components/schemas/Money' }
+        monthly_commitment:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: Set aside every payday cycle, from a payday through the day before the next.
         priority: { type: integer }
     UpdateGoalRequest:
       type: object
@@ -1133,16 +1166,27 @@ components:
         created_at: { type: string, format: date-time }
     SafeToSpend:
       type: object
-      required: [liquid_balance, upcoming_bills, remaining_savings_commitment, minimum_buffer, until_payday, daily, days_remaining, risk_level]
+      required: [liquid_balance, upcoming_bills, remaining_savings_commitment, minimum_buffer, until_payday, daily, days_remaining, risk_level, awaiting_income, buffer_released]
       properties:
         liquid_balance: { $ref: '#/components/schemas/Money' }
         upcoming_bills: { $ref: '#/components/schemas/Money' }
         remaining_savings_commitment: { $ref: '#/components/schemas/Money' }
-        minimum_buffer: { $ref: '#/components/schemas/Money' }
+        minimum_buffer:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: 0 while buffer_released is true.
         until_payday: { $ref: '#/components/schemas/Money' }
         daily: { $ref: '#/components/schemas/Money' }
         days_remaining: { type: integer, description: Days the money must last, counting both today and payday. The divisor of daily. }
         risk_level: { type: string, enum: [healthy, attention, high] }
+        buffer_released: { type: boolean, description: The user released the buffer until payday. }
+        awaiting_income:
+          type: boolean
+          description: >-
+            True from payday until the next payday while no income, other than
+            reversed income, is dated on or after the third day before that payday.
+            False when the user's first account was created on or after that payday,
+            because its opening balance may already contain the salary.
+            Ask the user to record the salary; the figures already run to the next payday.
     RecommendationRequest:
       type: object
       required: [expected_income, debt_payments, minimum_buffer, mode]
@@ -1209,14 +1253,17 @@ components:
         amount: { $ref: '#/components/schemas/Money' }
     Dashboard:
       type: object
-      required: [liquid_balance, safe_to_spend_today, safe_to_spend_until_payday, days_until_payday, budget_total, budget_used, budget_remaining, goals, top_categories]
+      required: [liquid_balance, safe_to_spend_today, safe_to_spend_until_payday, days_until_payday, budget_total, budget_used, budget_remaining, goals, top_categories, awaiting_income]
       properties:
         liquid_balance: { $ref: '#/components/schemas/Money' }
         safe_to_spend_today: { $ref: '#/components/schemas/Money' }
         safe_to_spend_until_payday: { $ref: '#/components/schemas/Money' }
         days_until_payday: { type: integer, minimum: 1, description: Calendar days from today to the next payday; 1 means tomorrow. }
         budget_total: { $ref: '#/components/schemas/Money' }
-        budget_used: { $ref: '#/components/schemas/Money' }
+        budget_used:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: Spent in the allocated categories. Payments of registered bills do not count.
+        awaiting_income: { type: boolean, description: Same as in SafeToSpend. }
         budget_remaining: { $ref: '#/components/schemas/Money' }
         upcoming_bill:
           oneOf:
@@ -1236,7 +1283,9 @@ components:
         category_id: { type: string, format: uuid }
         name: { type: string }
         budgeted: { $ref: '#/components/schemas/Money' }
-        actual: { $ref: '#/components/schemas/Money' }
+        actual:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: Spent in this category. Payments of registered bills do not count, so it can be lower than in category_breakdown.
         variance: { $ref: '#/components/schemas/Money' }
     CashFlowTrendPoint:
       type: object
