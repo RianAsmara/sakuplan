@@ -1596,6 +1596,7 @@ components:
         large_costs: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingCost' }, maxItems: 50 }
         savings: { $ref: '#/components/schemas/Money' }
         reserve: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        use_leftover: { type: boolean, description: Sets the preview's leftover aside for large costs that are not covered. }
     OnboardingAccount:
       type: object
       required: [ref, name, type, balance, spendable]
@@ -1679,7 +1680,7 @@ components:
         costs: { type: array, items: { $ref: '#/components/schemas/PlanCost' } }
     OnboardingPreview:
       type: object
-      required: [date, missing, first, full, most_savings, most_reserve, least_reserve, extra_money, one_month, bills_on_payday, instalments, warnings, saving_goal, replaces, preview_id, needs_acknowledgement]
+      required: [date, missing, first, full, most_savings, most_reserve, least_reserve, extra_money, one_month, bills_on_payday, instalments, leftover, warnings, saving_goal, replaces, preview_id, needs_acknowledgement]
       properties:
         date: { type: string, format: date }
         missing: { type: array, items: { type: string, enum: [income, accounts, bills, living] }, description: Unanswered questions. There are no periods while this is not empty. }
@@ -1692,6 +1693,9 @@ components:
         one_month: { $ref: '#/components/schemas/Money' }
         bills_on_payday: { $ref: '#/components/schemas/Money' }
         instalments: { $ref: '#/components/schemas/Money' }
+        leftover:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: Money left before the payday that uncovered large costs could use.
         warnings: { type: array, items: { type: string, enum: [SHORTFALL_BEFORE_PAYDAY, SHORTFALL, LARGE_COSTS_POSTPONED, EXISTING_GOALS_DO_NOT_FIT, INSTALMENTS_HIGH, INSTALMENTS_VERY_HIGH, FUTURE_INCOME_NOT_COUNTED, SAVINGS_LOWERED, SALARY_ALREADY_IN] } }
         saving_goal: { oneOf: [{ $ref: '#/components/schemas/PreviewGoal' }, { type: 'null' }] }
         replaces: { type: array, items: { $ref: '#/components/schemas/ReplacedBudget' } }

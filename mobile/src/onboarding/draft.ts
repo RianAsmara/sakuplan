@@ -59,6 +59,8 @@ export interface Draft {
   large: LargeRow[]
   savings: number
   reserve: number | null
+  /** Set money left before the payday aside for large costs that are not covered. */
+  useLeftover: boolean
 }
 
 export const emptyDraft: Draft = {
@@ -76,6 +78,7 @@ export const emptyDraft: Draft = {
   large: [],
   savings: 0,
   reserve: null,
+  useLeftover: false,
 }
 
 const category = (last: string) => `00000000-0000-4000-8000-000000000${last}`
@@ -293,5 +296,6 @@ export function toAnswers(draft: Draft, known: Known): Answers {
     })),
     savings: goal ? draft.savings : 0,
     reserve: draft.reserve,
+    use_leftover: draft.useLeftover,
   }
 }

@@ -68,7 +68,7 @@ Refined after the money review of 2026-12-25:
 - A large cost due within the cycle cannot wait. It is subtracted with the bills, before `needs`.
 - Money of the coming payday that is in already (at most 7 days early): there is no first part. The full cycle runs from
   today to the day before the payday after that, and living costs of the days before the payday come on top of the month.
-  Until the payday Beranda holds only the bills due by then, so its figure is higher; the result says so.
+  Beranda counts the same way (Early salary in `docs/FINANCIAL_RULES.md`).
 - Money still to come early does not move the cycle. Money that comes late, at most 7 days, starts the cycle that day.
   A monthly bill counts at least once from the payday on, so one paid before late money comes is not counted twice.
 - The first part also holds the profile buffer and what existing goals still ask for in the present cycle.

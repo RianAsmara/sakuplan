@@ -112,13 +112,61 @@ func isDueDay(day string, dueDay int) bool {
 func (m *moneyModel) day(at time.Time) string { return at.In(m.zone).Format(time.DateOnly) }
 func (m *moneyModel) today() string           { return m.day(m.now) }
 
-func (m *moneyModel) nextPayday() string {
-	for day := dayAfter(m.today(), 1); ; day = dayAfter(day, 1) {
-		if isDueDay(day, m.payday) {
-			return day
+func (m *moneyModel) paydayAfter(day string) string {
+	for day = dayAfter(day, 1); !isDueDay(day, m.payday); day = dayAfter(day, 1) {
+	}
+	return day
+}
+
+// salaryDay is when the salary of a payday came in: up to seven days before it,
+// or else on it. Salary earlier in that cycle, except in its first week, belongs
+// to someone who is paid more often, and then nothing came early.
+func (m *moneyModel) salaryDay(payday string) string {
+	came := payday
+	for i := 1; ; i++ {
+		day := dayAfter(payday, -i)
+		if isDueDay(dayAfter(day, -7), m.payday) || dayAfter(payday, -35) > day {
+			break
+		}
+		if day > m.today() || !slices.ContainsFunc(m.moves, func(v modelMove) bool {
+			return !v.reversed && v.category == salaryCategory && m.day(v.at) == day
+		}) {
+			continue
+		}
+		if i > 7 {
+			came = payday
+			break
+		}
+		came = day
+	}
+	if came != payday {
+		return came
+	}
+	// A budget from such a day through the whole cycle says the same.
+	for _, b := range m.budgets {
+		if b.start <= m.today() && b.start < payday && b.start >= dayAfter(payday, -7) && dayAfter(b.end, 1) == m.paydayAfter(payday) {
+			return b.start
 		}
 	}
+	return payday
 }
+
+// cyclePayday is the payday whose salary the user lives on.
+func (m *moneyModel) cyclePayday() string {
+	if next := m.paydayAfter(m.today()); m.salaryDay(next) < next {
+		return next
+	}
+	day := m.today()
+	for !isDueDay(day, m.payday) {
+		day = dayAfter(day, -1)
+	}
+	return day
+}
+
+func (m *moneyModel) nextPayday() string { return m.paydayAfter(m.cyclePayday()) }
+
+// counted is the last day whose goals and budgets ask for money by now.
+func (m *moneyModel) counted() string { return max(m.today(), m.cyclePayday()) }
 
 func (m *moneyModel) isPaid(billID, due string) bool {
 	return slices.ContainsFunc(m.moves, func(v modelMove) bool { return !v.reversed && v.bill == billID && v.due == due })
@@ -205,21 +253,18 @@ func (m *moneyModel) savedSpendable(goalID string, match func(day string) bool) 
 	return total
 }
 
-// lastPayday walks back to the first day of the cycle, which may be today.
-func (m *moneyModel) lastPayday() string {
-	day := m.today()
-	for !isDueDay(day, m.payday) {
-		day = dayAfter(day, -1)
-	}
-	return day
-}
+// cycleStart is the first day of the cycle, which may be today.
+func (m *moneyModel) cycleStart() string { return m.salaryDay(m.cyclePayday()) }
 
-func (m *moneyModel) thisCycle(day string) bool { return day >= m.lastPayday() }
+func (m *moneyModel) thisCycle(day string) bool { return day >= m.cycleStart() }
 
 // awaitingIncome looks for income from three days before the last payday on. A
 // user who opened the first account on that payday or later is not asked.
 func (m *moneyModel) awaitingIncome() bool {
-	payday := m.lastPayday()
+	payday := m.cyclePayday()
+	if m.cycleStart() < payday {
+		return false
+	}
 	opened := m.today()
 	for _, a := range m.accounts {
 		opened = min(opened, m.day(a.created))
@@ -247,7 +292,7 @@ func (m *moneyModel) goalCommitment(goalID string) domain.Money {
 
 // goalNeeds is what a goal still reserves in this cycle.
 func (m *moneyModel) goalNeeds(g modelGoal) domain.Money {
-	if m.today() < g.starts {
+	if m.counted() < g.starts {
 		return 0
 	}
 	need := g.monthly - m.savedSpendable(g.id, m.thisCycle)
@@ -317,10 +362,14 @@ func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
 	}
 	safe.MinimumBuffer = m.buffer
 	for _, b := range m.budgets {
-		if b.start > m.today() || b.end < m.lastPayday() {
+		if b.start > m.counted() || b.end < m.cycleStart() {
 			continue
 		}
-		sinceStart := func(day string) bool { return day >= b.start }
+		from := b.start
+		if from == m.cyclePayday() {
+			from = m.cycleStart()
+		}
+		sinceStart := func(day string) bool { return day >= from }
 		if left := b.savings - m.savedSpendable("", sinceStart); left > safe.RemainingSavingsCommitment {
 			safe.RemainingSavingsCommitment = left
 		}

@@ -77,6 +77,9 @@ type TransactionRepository interface {
 	// UnbilledSpentByCategory leaves out payments of registered bills.
 	UnbilledSpentByCategory(context.Context, string, time.Time, time.Time) (map[string]Money, error)
 	CashFlowTotals(context.Context, string, time.Time, time.Time) (Money, Money, error)
+	// IncomeTimes lists when income of a category came in from start up to but
+	// not including end, the oldest first. Reversed income is left out.
+	IncomeTimes(ctx context.Context, userID, categoryID string, start, end time.Time) ([]time.Time, error)
 	CashFlowTrend(context.Context, string, time.Time, time.Time, string) ([]TrendPoint, error)
 }
 

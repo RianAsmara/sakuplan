@@ -56,6 +56,9 @@ type OnboardingAnswers struct {
 	Savings domain.Money `json:"savings"`
 	// Reserve replaces the calculated reserve of the full cycle.
 	Reserve *domain.Money `json:"reserve"`
+	// UseLeftover sets money left before the payday aside for large costs that
+	// are not covered.
+	UseLeftover bool `json:"use_leftover"`
 }
 
 type OnboardingAccount struct {
@@ -218,7 +221,7 @@ func (s *OnboardingService) facts(ctx context.Context, user domain.User, in Onbo
 			return planFacts{}, domain.ErrInvalidInput
 		}
 	}
-	f := planFacts{today: today, location: now.Location(), payday: in.Payday, incomeReceived: in.IncomeReceived, incomeVaries: in.IncomeVaries, income: in.Income, profileBuffer: user.MinimumBuffer, savings: in.Savings, reserve: in.Reserve}
+	f := planFacts{today: today, location: now.Location(), payday: in.Payday, incomeReceived: in.IncomeReceived, incomeVaries: in.IncomeVaries, income: in.Income, profileBuffer: user.MinimumBuffer, savings: in.Savings, reserve: in.Reserve, useLeftover: in.UseLeftover}
 	if in.NextIncomeOn != "" {
 		if f.nextIncome, err = planDate(in.NextIncomeOn, today, 60); err != nil {
 			return planFacts{}, err
@@ -563,8 +566,9 @@ func (s *OnboardingService) storeGoals(ctx context.Context, user domain.User, in
 			continue
 		}
 		for _, c := range part.Costs {
-			if !c.Postponed {
-				perCycle[c.Name] = c.Amount
+			perCycle[c.Name] = c.Amount
+			if c.Postponed {
+				perCycle[c.Name] = 0
 			}
 		}
 	}

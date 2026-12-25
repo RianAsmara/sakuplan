@@ -71,7 +71,7 @@ func newMoneyWorld(t *testing.T, store *postgres.Store, now time.Time) *moneyWor
 		saving:    application.NewGoalService(goals, accounts, txRepo, postgres.NewAuditRepo(store), store, clock, ids),
 		budgeting: application.NewBudgetService(budgets, categories, bills, postgres.NewAuditRepo(store), store, clock, ids),
 		planning:  planning,
-		releasing: application.NewBufferService(users, postgres.NewAuditRepo(store), store, clock, ids),
+		releasing: application.NewBufferService(users, postgres.NewAuditRepo(store), txRepo, budgets, store, clock, ids),
 		reporting: application.NewReportingService(accounts, budgets, bills, goals, categories, txRepo, planning, clock),
 	}
 }
@@ -149,6 +149,59 @@ func TestPostgresMoneyRules(t *testing.T) {
 	now := time.Date(2026, 8, 5, 9, 0, 0, 0, jakarta)
 	created := time.Date(2026, 7, 1, 9, 0, 0, 0, jakarta)
 
+	// 1,000,000 and a salary, with 150,000 due on 1 September. It is held once
+	// the salary for 25 August is in, from 18 August on.
+	for name, tt := range map[string]struct {
+		paydays []int
+		today   int
+		want    domain.Money
+	}{
+		"a week early":                        {[]int{18}, 18, 1_850_000},
+		"eight days early":                    {[]int{17}, 20, 2_000_000},
+		"paid every week":                     {[]int{12, 19}, 19, 3_000_000},
+		"early and still counted on the 26th": {[]int{22}, 26, 1_850_000},
+	} {
+		t.Run("a salary "+name+" (STS-002)", func(t *testing.T) {
+			w := newMoneyWorld(t, store, now)
+			w.bill(150_000, 1, time.Date(2026, 8, 5, 9, 0, 0, 0, jakarta))
+			for _, day := range tt.paydays {
+				w.now = time.Date(2026, 8, day, 0, 30, 0, 0, jakarta) // the day before in UTC
+				w.clock.now = w.now
+				w.income(1_000_000)
+			}
+			w.now = time.Date(2026, 8, tt.today, 9, 0, 0, 0, jakarta)
+			w.wantUntilPayday(tt.want)
+		})
+	}
+	t.Run("a buffer that was restored stays, also when the early salary is reversed", func(t *testing.T) {
+		w := newMoneyWorld(t, store, time.Date(2026, 8, 19, 9, 0, 0, 0, jakarta))
+		w.user.MinimumBuffer = 100_000
+		if _, err := w.users.UpdateProfile(w.ctx, w.user); err != nil {
+			t.Fatal(err)
+		}
+		release := func(released bool, want domain.Money) {
+			t.Helper()
+			var err error
+			if w.user, err = w.releasing.SetReleased(w.ctx, w.user.ID, released); err != nil {
+				t.Fatal(err)
+			}
+			w.wantUntilPayday(want)
+		}
+		release(true, 1_000_000)
+		w.now = w.now.AddDate(0, 0, 1)
+		w.clock.now = w.now
+		salary, err := w.txs.Create(w.ctx, w.user.ID, application.CreateTransactionInput{AccountID: w.cash.ID, CategoryID: salaryCategory, Amount: 1_000_000, Type: domain.TransactionIncome, OccurredAt: w.now, IdempotencyKey: w.ids.New()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.wantUntilPayday(1_900_000) // a new cycle holds the buffer again
+		release(false, 1_900_000)
+		w.reverse(salary.ID)
+		if w.user, err = w.users.GetByID(w.ctx, w.user.ID); err != nil {
+			t.Fatal(err)
+		}
+		w.wantUntilPayday(900_000)
+	})
 	t.Run("a bill due today is reserved until paid (STS-002)", func(t *testing.T) {
 		w := newMoneyWorld(t, store, now)
 		w.bill(150_000, 5, now)

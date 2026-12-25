@@ -257,15 +257,25 @@ func (s *NotificationService) scanGoals(ctx context.Context, scan userScan) erro
 	if err != nil {
 		return err
 	}
-	last := lastPayday(scan.now, scan.user.Payday).AddDate(0, 0, -1)
-	first := lastPayday(last, scan.user.Payday)
+	cycles := payCycles{s.transactions, s.budgets}
+	cycle, err := cycles.at(ctx, scan.user, scan.now)
+	if err != nil {
+		return err
+	}
+	last := cycle.start.AddDate(0, 0, -1)
+	// The payday names the cycle, also when its salary came earlier.
+	payday := lastPayday(cycle.payday.AddDate(0, 0, -1), scan.user.Payday)
+	first, err := cycles.startOf(ctx, scan.user, scan.now, payday)
+	if err != nil {
+		return err
+	}
 	start, end := datesIn(first, last, scan.now.Location())
 	saved, err := s.goals.ContributedByGoal(ctx, scan.user.ID, start, end)
 	if err != nil {
 		return err
 	}
 	for _, goal := range goals {
-		if saved[goal.ID] >= goal.MonthlyCommitment || !domain.CalendarDate(goal.CommitmentStartsOn).Before(first) {
+		if saved[goal.ID] >= goal.MonthlyCommitment || !domain.CalendarDate(goal.CommitmentStartsOn).Before(payday) {
 			continue
 		}
 		total, err := s.goals.ContributedTotal(ctx, scan.user.ID, goal.ID)
@@ -276,7 +286,7 @@ func (s *NotificationService) scanGoals(ctx context.Context, scan userScan) erro
 			continue
 		}
 		message := fmt.Sprintf("Tabungan %s periode %s sampai %s terkumpul %s dari komitmen %s.", goal.Name, formatIndonesianDate(first), formatIndonesianDate(last), formatRupiah(saved[goal.ID]), formatRupiah(goal.MonthlyCommitment))
-		if err := s.notify(ctx, scan, domain.NotificationGoalBehind, goal.ID+":"+first.Format(time.DateOnly), message); err != nil {
+		if err := s.notify(ctx, scan, domain.NotificationGoalBehind, goal.ID+":"+payday.Format(time.DateOnly), message); err != nil {
 			return err
 		}
 	}

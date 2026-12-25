@@ -150,6 +150,9 @@ func (r *TransactionRepo) SpentByCategory(c context.Context, u string, f, t time
 func (r *TransactionRepo) UnbilledSpentByCategory(c context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
 	return r.s.UnbilledSpentByCategory(c, u, start, end)
 }
+func (r *TransactionRepo) IncomeTimes(c context.Context, u, category string, f, t time.Time) ([]time.Time, error) {
+	return r.s.IncomeTimes(c, u, category, f, t)
+}
 func (r *TransactionRepo) CashFlowTotals(c context.Context, u string, f, t time.Time) (domain.Money, domain.Money, error) {
 	return r.s.CashFlowTotals(c, u, f, t)
 }

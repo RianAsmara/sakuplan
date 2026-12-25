@@ -89,10 +89,10 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 		Bills:           billService,
 		Goals:           goalService,
 		Planning:        planningService,
-		Buffer:          application.NewBufferService(users, audits, testkit.UOW{}, clock, ids),
+		Buffer:          application.NewBufferService(users, audits, transactions, budgets, testkit.UOW{}, clock, ids),
 		Recommendations: recommendationService,
 		Onboarding:      application.NewOnboardingService(users, accounts, categories, budgets, bills, goals, audits, accountService, billService, goalService, testkit.UOW{}, clock, ids),
-		NextBudget:      application.NewNextBudgetService(budgets, categories, bills, goals, clock),
+		NextBudget:      application.NewNextBudgetService(budgets, categories, bills, goals, transactions, clock),
 		Reporting:       reportingService,
 		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),
 	}, access, ids, clock, nil, proxies, slog.New(slog.NewTextHandler(io.Discard, nil)))

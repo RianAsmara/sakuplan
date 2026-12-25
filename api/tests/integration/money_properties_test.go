@@ -236,11 +236,11 @@ func (h *household) step() (untilPaydayUnchangedBy string) {
 	h.t.Helper()
 	switch h.rng.IntN(17) {
 	case 0, 1:
-		payday := h.model.lastPayday()
+		start := h.model.cycleStart()
 		h.now = h.now.Add(time.Duration(1+h.rng.IntN(4*24*60)) * time.Minute)
 		h.clock.now, h.model.now = h.now, h.now
 		h.logf("time passes")
-		if h.model.lastPayday() == payday {
+		if h.model.cycleStart() == start {
 			return timePasses
 		}
 	case 2:

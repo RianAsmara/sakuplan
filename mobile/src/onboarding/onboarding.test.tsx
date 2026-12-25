@@ -49,6 +49,7 @@ const plan = {
   one_month: 4_400_000,
   bills_on_payday: 0,
   instalments: 0,
+  leftover: 0,
   warnings: [],
   saving_goal: { name: 'Dana darurat', target_amount: 4_400_000, source: 'estimate', per_cycle: 0 },
   replaces: [],
@@ -166,6 +167,34 @@ it('never calls the rest available while something is open', async () => {
   expect(shown).toContain('Belum diisi: belanja pokok.')
   expect(shown).not.toContain('Paling banyak')
   expect(shown).toContain('Simpan tanpa anggaran')
+}, 30_000)
+
+it('offers money left before payday, and sets it aside only when asked', async () => {
+  const cost = { name: 'Sekolah', amount: 1_000_000, needed: 3_000_000, due: '2027-04-01', postponed: true }
+  serve({
+    ...plan,
+    first: { ...part, start: '2026-12-10', end: '2026-12-24', unallocated: 500_000 },
+    full: { ...part, costs: [cost] },
+    leftover: 500_000,
+    warnings: ['LARGE_COSTS_POSTPONED'],
+  })
+  await renderScreen(<OnboardingScreen />)
+  await answerAll()
+  expect(texts().join(' ')).toContain('Uang ini bisa disisihkan untuk Sekolah.')
+  expect(posted('/v1/onboarding/preview')[0].use_leftover).toBe(false)
+  await press('Sisihkan Rp500.000')
+  expect(posted('/v1/onboarding/preview').at(-1).use_leftover).toBe(true)
+  expect(texts()).toContain('Batal sisihkan')
+}, 30_000)
+
+it('shows a gap before payday as a note when income varies', async () => {
+  serve({ ...plan, first: { ...part, start: '2026-12-10', end: '2026-12-24', unallocated: 0, shortfall: 300_000 }, warnings: ['FUTURE_INCOME_NOT_COUNTED'] })
+  await renderScreen(<OnboardingScreen />)
+  await answerAll()
+  const shown = texts().join(' ')
+  expect(shown).toContain('Uang di tanganmu kurang Rp300.000 sampai 24 Des 2026')
+  expect(shown).not.toContain('Kekurangan ini ikut dihitung')
+  expect(shown).toContain('Simpan dan pakai rencana ini')
 }, 30_000)
 
 it('asks to look again when a figure changed before saving', async () => {

@@ -352,3 +352,21 @@ func TestInboxPaginationReadStateAndOwnership(t *testing.T) {
 		t.Fatalf("expected another user's notification to be hidden, got %v", err)
 	}
 }
+
+// Saving from a salary that came early counts for the cycle it is meant for.
+func TestScanGoalAfterAnEarlySalary(t *testing.T) {
+	for name, want := range map[string]int{"salary": 0, "gift": 1} {
+		t.Run(name, func(t *testing.T) {
+			f := newNotificationFixture(t)
+			early := wib(2026, 7, 22)
+			category := map[string]string{"salary": "00000000-0000-4000-8000-000000000001"}[name]
+			_, _ = f.txs.Create(context.Background(), domain.Transaction{ID: "t", UserID: "u1", Type: domain.TransactionIncome, CategoryID: category, Amount: 1, OccurredAt: early, IdempotencyKey: "t"})
+			f.goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u1", Name: "Laptop", TargetAmount: 1_000_000, MonthlyCommitment: 100_000, CommitmentStartsOn: wib(2026, 7, 1), Status: domain.GoalActive}
+			f.goals.Contributions = []domain.GoalContribution{{GoalID: "g", UserID: "u1", AccountID: "cash", Amount: 100_000, OccurredAt: early}}
+			f.scan(t, wib(2026, 8, 25))
+			if got := f.messages(domain.NotificationGoalBehind); len(got) != want {
+				t.Errorf("got %v, want %d", got, want)
+			}
+		})
+	}
+}

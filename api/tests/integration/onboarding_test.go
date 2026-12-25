@@ -225,6 +225,81 @@ func TestPostgresMoneyOnboarding(t *testing.T) {
 		w.wantUntilPayday(900_000)
 	})
 
+	// 1,400,000 in hand on 22 December; the salary comes on the 23rd.
+	t.Run("a salary that comes early", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now.AddDate(0, 0, -2))
+		svc := service(w, w.budgets)
+		in := application.ApplyOnboardingInput{Answers: answers(w), IdempotencyKey: "onboarding-1"}
+		in.Answers.NextIncomeOn, in.Answers.LargeCosts = "2026-12-23", nil
+		preview, err := svc.Preview(w.ctx, w.user.ID, in.Answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.PreviewID = preview.PreviewID
+		if _, err = svc.Apply(w.ctx, w.user.ID, in); err != nil {
+			t.Fatal(err)
+		}
+		w.wantUntilPayday(1_330_000)
+
+		w.now = w.now.AddDate(0, 0, 1)
+		w.clock.now = w.now
+		income, err := w.txs.Create(w.ctx, w.user.ID, application.CreateTransactionInput{AccountID: w.cash.ID, CategoryID: salaryCategory, Amount: 8_000_000, Type: domain.TransactionIncome, OccurredAt: w.now, IdempotencyKey: w.ids.New()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 9,400,000 - 3,400,000 bills - 300,000 goal - 400,000 reserve, for the
+		// days 23 December..25 January.
+		if got := w.wantUntilPayday(5_300_000); got.DaysRemaining != 34 {
+			t.Errorf("%d days", got.DaysRemaining)
+		}
+		w.reverse(income.ID)
+		w.wantUntilPayday(1_330_000)
+		w.income(8_000_000)
+		// Saving for the new cycle counts for it, also after the payday.
+		goals, err := w.goals.List(w.ctx, w.user.ID, true)
+		if err != nil || len(goals) != 1 {
+			t.Fatal(goals, err)
+		}
+		w.contribute(goals[0].ID, 300_000, w.now)
+		if _, err = w.releasing.SetReleased(w.ctx, w.user.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		if w.user, err = w.users.GetByID(w.ctx, w.user.ID); err != nil {
+			t.Fatal(err)
+		}
+		for range 4 { // 23..26 December, with the reserve released
+			w.wantUntilPayday(5_700_000)
+			w.now = w.now.AddDate(0, 0, 1)
+			w.clock.now = w.now
+		}
+	})
+
+	// 8,400,000 in hand on 24 December with the December salary in it. The plan
+	// has 3,513,334 living, 386,666 unallocated and 400,000 of older money.
+	t.Run("a salary that is in the balance already", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		svc := service(w, w.budgets)
+		in := application.ApplyOnboardingInput{Answers: answers(w), IdempotencyKey: "onboarding-1"}
+		in.Answers.IncomeReceived, in.Answers.LargeCosts, in.Answers.Accounts[0].Balance = true, nil, 7_400_000
+		preview, err := svc.Preview(w.ctx, w.user.ID, in.Answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preview.Full.Living+preview.Full.Unallocated+preview.ExtraMoney != 4_300_000 {
+			t.Errorf("%+v", preview.Full)
+		}
+		in.PreviewID = preview.PreviewID
+		if w.user, err = svc.Apply(w.ctx, w.user.ID, in); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if got := w.wantUntilPayday(4_300_000); got.AwaitingIncome {
+				t.Error("asks for a salary that is in")
+			}
+			w.now = w.now.AddDate(0, 0, 1)
+		}
+	})
+
 	t.Run("migration", func(t *testing.T) {
 		w := newMoneyWorld(t, store, now)
 		raw, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "00009_onboarding.sql"))

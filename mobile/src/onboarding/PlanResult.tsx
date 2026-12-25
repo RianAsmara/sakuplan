@@ -87,6 +87,7 @@ export function PlanResult({
     <YStack gap="$7">
       {full ? <Headline plan={plan} full={full} /> : <Incomplete plan={plan} draft={draft} onEdit={onEdit} />}
       <Warnings plan={plan} />
+      {plan.leftover > 0 ? <Leftover plan={plan} used={draft.useLeftover} onUse={(useLeftover) => change({ useLeftover })} /> : null}
       {first ? (
         <Period title="Sebelum gajian" part={first} note="Hanya dari uang yang ada di tangan sekarang.">
           <Line label="Uang di tangan" amount={first.income} source={FROM_ANSWER} />
@@ -176,7 +177,10 @@ function Warnings({ plan }: { plan: Preview }) {
   if (plan.warnings.length === 0) return null
   return (
     <YStack gap="$3">
-      {first && first.shortfall > 0 ? (
+      {first && first.shortfall > 0 && !has('SHORTFALL_BEFORE_PAYDAY') ? (
+        <Body>{`Uang di tanganmu kurang ${formatRupiah(first.shortfall)} sampai ${day(first.end)}. Penghasilanmu sampai hari itu belum dihitung, jadi kekurangan ini tidak dibawa ke periode berikutnya.`}</Body>
+      ) : null}
+      {first && has('SHORTFALL_BEFORE_PAYDAY') ? (
         <ErrorBanner>{`Sebelum gajian kurang ${formatRupiah(first.shortfall)}. Kekurangan ini ikut dihitung dari pemasukan berikutnya.`}</ErrorBanner>
       ) : null}
       {has('EXISTING_GOALS_DO_NOT_FIT') ? (
@@ -188,7 +192,7 @@ function Warnings({ plan }: { plan: Preview }) {
       {has('SAVINGS_LOWERED') ? <Body>{`Tabungan diturunkan ke ${formatRupiah(full?.savings ?? 0)}, paling banyak yang muat.`}</Body> : null}
       {has('FUTURE_INCOME_NOT_COUNTED') ? <Body>Belum termasuk uang yang akan masuk sebelum tanggal itu.</Body> : null}
       {has('SALARY_ALREADY_IN') && full ? (
-        <Body>{`Pemasukan ini harus cukup sampai ${day(full.end)}. Sampai hari gajian, Beranda belum menyisihkan tagihan sesudahnya, jadi angkanya di sana terlihat lebih tinggi. Pegang rencana ini dulu.`}</Body>
+        <Body>{`Pemasukan ini harus cukup sampai ${day(full.end)}. Beranda juga menghitung sampai gajian sesudah itu.`}</Body>
       ) : null}
       {has('INSTALMENTS_HIGH') || heavy ? (
         <Body>
@@ -204,6 +208,26 @@ function Warnings({ plan }: { plan: Preview }) {
           <BodyS>Sulit membayar cicilan? Hubungi pemberi pinjaman lebih awal untuk meminta keringanan. Kontak OJK di 157 bisa membantu. Bantuan pemerintah bisa dicek di cekbansos.kemensos.go.id.</BodyS>
         </YStack>
       ) : null}
+    </YStack>
+  )
+}
+
+/** Money left before the payday, for costs the next salary cannot cover. The user decides. */
+function Leftover({ plan, used, onUse }: { plan: Preview; used: boolean; onUse: (use: boolean) => void }) {
+  // Costs due after the first period; the ones before it are paid in full anyway.
+  const costs = (used ? plan.first?.costs : plan.full?.costs) ?? []
+  const names = costs.filter((cost) => cost.due > (plan.first?.end ?? '')).map((cost) => cost.name)
+  return (
+    <YStack gap="$3">
+      <SectionHeading>Sisa uang sebelum gajian</SectionHeading>
+      <Body>
+        {used
+          ? `${formatRupiah(plan.leftover)} disisihkan untuk ${names.join(', ')}. Setelah rencana disimpan, setor uang itu ke targetnya di Lainnya, Target tabungan, sebelum gajian. Kalau tidak, uangnya terhitung bebas lagi setelah gajian.`
+          : `Ada ${formatRupiah(plan.leftover)} yang belum dipakai sebelum gajian. Uang ini bisa disisihkan untuk ${names.join(', ')}.`}
+      </Body>
+      <SecondaryButton onPress={() => onUse(!used)}>
+        <ButtonLabel color="$terjagaTua">{used ? 'Batal sisihkan' : `Sisihkan ${formatRupiah(plan.leftover)}`}</ButtonLabel>
+      </SecondaryButton>
     </YStack>
   )
 }

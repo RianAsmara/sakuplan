@@ -470,6 +470,16 @@ func (r *Transactions) UnbilledSpentByCategory(_ context.Context, u string, s, e
 func (r *Transactions) paysBill(id string) bool {
 	return r.Bills != nil && slices.ContainsFunc(r.Bills.Occurrences, func(o domain.BillOccurrence) bool { return o.TransactionID == id })
 }
+func (r *Transactions) IncomeTimes(_ context.Context, u, category string, s, e time.Time) ([]time.Time, error) {
+	out := []time.Time{}
+	for _, t := range r.ByID {
+		if t.UserID == u && t.Type == domain.TransactionIncome && t.CategoryID == category && t.ReversedByID == "" && !t.OccurredAt.Before(s) && t.OccurredAt.Before(e) {
+			out = append(out, t.OccurredAt)
+		}
+	}
+	slices.SortFunc(out, time.Time.Compare)
+	return out, nil
+}
 func (r *Transactions) CashFlowTotals(_ context.Context, u string, s, e time.Time) (domain.Money, domain.Money, error) {
 	var income, expenses domain.Money
 	for _, t := range r.ByID {

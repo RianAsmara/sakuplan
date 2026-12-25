@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-26 — Early salary, varying income, money left before payday
+
+- STS-002: a salary recorded up to seven days early begins the new cycle, in Beranda, buffer, goals, notifications and the next
+  budget. ONB-003: no carried gap with varying income; money left before payday can go to an uncovered large cost.
+- Found by the random histories and fixed: a restored buffer could be released again after reversing an early salary.
+- No migration. Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the known issues.
+- Not checked on a phone.
+
 ## 2026-12-25 — Staging server, app fixes from the money review
 
 **Server (`deploy/staging`, same pattern as Noto staging)**
@@ -25,8 +33,6 @@
 - A money review found nine errors, among them an early salary counted twice. All are fixed, with hand-calculated tests
   for most of them, and 150 random plans are compared with Beranda on PostgreSQL.
 - Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the 38 known issues.
-- Open for the product owner: how Beranda treats bills between an early salary and payday; whether a December shortfall of
-  someone with daily income carries into January; whether money left before payday may go to a large cost.
 - BUD: new budgets run from payday to payday (`GET /v1/budgets/next`). When a budget has ended, Beranda offers the next one with
   the last figures; bills and goals are calculated again. Existing budgets keep their dates.
 - Not checked on a phone.

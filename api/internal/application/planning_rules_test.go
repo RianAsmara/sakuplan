@@ -239,7 +239,7 @@ func TestReleasingTheBuffer(t *testing.T) {
 	f.user.MinimumBuffer = 250_000
 	users.ByID["u1"] = f.user
 	f.budgets.ByID["b"] = domain.BudgetPeriod{ID: "b", UserID: "u1", Status: domain.BudgetActive, StartDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), MinimumBuffer: 400_000}
-	svc := application.NewBufferService(users, audits, testkit.UOW{}, clock, &testkit.IDs{})
+	svc := application.NewBufferService(users, audits, testkit.NewTransactions(nil), testkit.NewBudgets(), testkit.UOW{}, clock, &testkit.IDs{})
 	want := func(at time.Time, until domain.Money, released bool) {
 		t.Helper()
 		clock.Time = at

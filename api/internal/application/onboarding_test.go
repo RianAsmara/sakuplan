@@ -244,6 +244,35 @@ func TestOnboardingPlans(t *testing.T) {
 			a.LargeCosts, a.Savings = []application.OnboardingCost{{Name: "Servis", Amount: 1_700_000, Date: "2027-01-01"}}, 0
 		},
 			nil, &want{dec25, jan24, 8_400_000, 0, 3_400_000, 3_400_000, 0, 0, 1_700_000, 0, 0, 100_000}, 0, 0, []string{"SHORTFALL"}},
+		// 26 December..24 January is 30 of 31 days: 2,322,581 + 967,742 =
+		// 3,290,323. 8,400,000 - 3,400,000 - 3,290,323 - 420,000 = 1,289,677 left.
+		// School on 1 February: 1,200,000 - 3,000,000 = 1,800,000 short.
+		{"money left before payday is only offered", "2026-12-26", func(a *application.OnboardingAnswers) {
+			a.Accounts, a.Savings, a.LargeCosts[0].Date = cash(8_400_000), 0, "2027-02-01"
+		},
+			&want{"2026-12-26", jan24, 8_400_000, 0, 3_400_000, 3_290_323, 420_000, 0, 0, 0, 1_289_677, 0},
+			&want{"2027-01-25", "2027-02-24", 8_000_000, 0, 3_400_000, 3_400_000, 0, 0, 3_000_000, 0, 0, 1_800_000}, 0, 0, []string{"SHORTFALL"}},
+		// 3,000,000 - 1,289,677 = 1,710,323, so 510,323 short.
+		{"money left before payday goes to a cost that cannot wait", "2026-12-26", func(a *application.OnboardingAnswers) {
+			a.Accounts, a.Savings, a.LargeCosts[0].Date, a.UseLeftover = cash(8_400_000), 0, "2027-02-01", true
+		},
+			&want{"2026-12-26", jan24, 8_400_000, 0, 3_400_000, 3_290_323, 420_000, 0, 1_289_677, 0, 0, 0},
+			&want{"2027-01-25", "2027-02-24", 8_000_000, 0, 3_400_000, 3_400_000, 0, 0, 1_710_323, 0, 0, 510_323}, 0, 0, []string{"SHORTFALL"}},
+		// On 1 April there are three paydays: 1,000,000 each does not fit in
+		// 800,000, but 1,710,323 / 3 = 570,107.7 -> 570,108 does.
+		{"money left before payday makes a later cost fit", "2026-12-26", func(a *application.OnboardingAnswers) {
+			a.Accounts, a.Savings, a.LargeCosts[0].Date, a.UseLeftover = cash(8_400_000), 0, "2027-04-01", true
+		},
+			&want{"2026-12-26", jan24, 8_400_000, 0, 3_400_000, 3_290_323, 420_000, 0, 1_289_677, 0, 0, 0},
+			&want{"2027-01-25", "2027-02-24", 8_000_000, 0, 3_400_000, 3_400_000, 400_000, 0, 570_108, 0, 229_892, 0}, 229_892, 0, nil},
+		// 10..24 December is 15 of 30 days: 1,300,000 - 1,000,000 = 300,000 short,
+		// but what is earned until then is not counted, so January starts at 0.
+		{"varying income carries nothing over", "2026-12-10", func(a *application.OnboardingAnswers) {
+			a.Accounts, a.Income, a.IncomeVaries, a.Savings, a.LargeCosts = cash(1_000_000), rp(3_000_000), true, 0, nil
+			a.Bills, a.Living = []application.OnboardingBill{}, living(2_600_000)
+		},
+			&want{"2026-12-10", dec24, 1_000_000, 0, 0, 1_300_000, 0, 0, 0, 0, 0, 300_000},
+			&want{dec25, jan24, 3_000_000, 0, 0, 2_600_000, 150_000, 0, 0, 0, 250_000, 0}, 250_000, 0, []string{"FUTURE_INCOME_NOT_COUNTED"}},
 		{"more savings than fit", dec24, func(a *application.OnboardingAnswers) { a.Savings = 371_429 },
 			&want{dec24, dec24, 400_000, 0, 0, 113_334, 20_000, 0, 0, 0, 266_666, 0},
 			&want{dec25, jan24, 8_000_000, 0, 3_400_000, 3_400_000, 400_000, 0, 428_572, 371_428, 0, 0}, 371_428, 0, []string{"SAVINGS_LOWERED"}},
@@ -471,6 +500,31 @@ func TestOnboardingIncompleteStoresRecordsWithoutABudget(t *testing.T) {
 	for _, g := range f.goals.Items {
 		if g.MonthlyCommitment != 0 {
 			t.Errorf("%s asks for %d without a plan", g.Name, g.MonthlyCommitment)
+		}
+	}
+}
+
+// The part set aside before the payday is held by the first budget, and the goal
+// asks for the rest from the payday on.
+func TestOnboardingStoresTheLeftover(t *testing.T) {
+	ctx, f, answers := context.Background(), newOnboarding(t, "2026-12-26"), family()
+	answers.Accounts[0].Balance, answers.Savings, answers.LargeCosts[0].Date, answers.UseLeftover = 8_400_000, 0, "2027-04-01", true
+	preview, err := f.svc.Preview(ctx, "u1", answers)
+	if err != nil || preview.Leftover != 1_289_677 || preview.NeedsOK {
+		t.Fatalf("%+v, %v", preview, err)
+	}
+	if _, err = f.svc.Apply(ctx, "u1", application.ApplyOnboardingInput{Answers: answers, PreviewID: preview.PreviewID, IdempotencyKey: "onboarding-1"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range f.goals.Items {
+		if g.Name == "Sekolah" && (g.TargetAmount != 3_000_000 || g.MonthlyCommitment != 570_108 || g.CommitmentStartsOn.Format(time.DateOnly) != "2027-01-25") {
+			t.Errorf("%+v", g)
+		}
+	}
+	for _, b := range f.budgets.ByID {
+		held := map[string]domain.Money{"2026-12-26": 1_289_677, "2027-01-25": 570_108}
+		if start := b.StartDate.Format(time.DateOnly); b.SavingsCommitment != held[start] {
+			t.Errorf("budget from %s holds %d", start, b.SavingsCommitment)
 		}
 	}
 }

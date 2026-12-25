@@ -39,7 +39,7 @@ func TestPostgresMoneyNextBudget(t *testing.T) {
 		}
 	}
 	propose := func(w *moneyWorld) (application.NextBudget, error) {
-		return application.NewNextBudgetService(w.budgets, postgres.NewCategoryRepo(store), w.bills, w.goals, w.clock).Propose(w.ctx, w.user)
+		return application.NewNextBudgetService(w.budgets, postgres.NewCategoryRepo(store), w.bills, w.goals, postgres.NewTransactionRepo(store), w.clock).Propose(w.ctx, w.user)
 	}
 
 	t.Run("a new cycle counts bills and goals again", func(t *testing.T) {

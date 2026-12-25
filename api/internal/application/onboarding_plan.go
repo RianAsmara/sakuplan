@@ -30,8 +30,8 @@ const (
 	WarnInstalmentsHeavy = "INSTALMENTS_VERY_HIGH"
 	WarnIncomeNotCounted = "FUTURE_INCOME_NOT_COUNTED"
 	WarnSavingsLowered   = "SAVINGS_LOWERED"
-	// WarnSalaryEarly tells that safe-to-spend holds the coming bills only from
-	// the payday on, and is too high until then.
+	// WarnSalaryEarly tells that the money has to last until the payday after
+	// the coming one.
 	WarnSalaryEarly = "SALARY_ALREADY_IN"
 )
 
@@ -72,6 +72,7 @@ type planFacts struct {
 	profileBuffer  domain.Money
 	savings        domain.Money
 	reserve        *domain.Money
+	useLeftover    bool
 }
 
 type PlanLine struct {
@@ -133,7 +134,10 @@ type OnboardingPlan struct {
 	// BillsOnPayday are due on the next payday itself. Safe-to-spend holds them.
 	BillsOnPayday domain.Money `json:"bills_on_payday"`
 	Instalments   domain.Money `json:"instalments"`
-	Warnings      []string     `json:"warnings"`
+	// Leftover is what the first part can give to large costs that are not
+	// covered. It is used only when the user says so.
+	Leftover domain.Money `json:"leftover"`
+	Warnings []string     `json:"warnings"`
 
 	goalsStart time.Time
 }
@@ -149,8 +153,8 @@ func (p OnboardingPlan) Deficit() bool {
 // to and its last day.
 //
 // Money that is still to come up to a week late moves the start. Money that comes
-// early does not: the plan then asks a little too much of the money in hand,
-// and safe-to-spend changes on the payday as well. When the early money is
+// early does not: the plan then asks a little too much of the money in hand.
+// When the early money is
 // already in, the cycle starts today, or it would be counted once more.
 func onboardingCycle(today, nextIncome time.Time, received bool, day int) (start, payday, end time.Time, err error) {
 	last, next := lastPayday(today, day), nextPayday(today, day)
@@ -177,9 +181,6 @@ func onboardingCycle(today, nextIncome time.Time, received bool, day int) (start
 	return start, payday, nextPayday(payday, day).AddDate(0, 0, -1), nil
 }
 
-// maxDaysOffPayday is how early or late the money of a payday can be.
-const maxDaysOffPayday = 7
-
 // planOnboarding expects amounts from checkedFacts: none negative except
 // liquid, and small enough that no sum here can overflow.
 func planOnboarding(f planFacts) (OnboardingPlan, error) {
@@ -204,6 +205,9 @@ func planOnboarding(f planFacts) (OnboardingPlan, error) {
 		return plan, nil
 	}
 	upcoming := nextPayday(f.today, f.payday)
+	if start.Before(payday) {
+		upcoming = nextPayday(payday, f.payday)
+	}
 	for _, b := range f.bills {
 		plan.BillsOnPayday += b.Amount * domain.Money(len(unpaidWithin(b, upcoming, upcoming, f.location)))
 		if b.FirstOccurrence(f.location).After(end) {
@@ -220,7 +224,8 @@ func planOnboarding(f planFacts) (OnboardingPlan, error) {
 	if start.After(f.today) {
 		first := f.firstPart(start.AddDate(0, 0, -1))
 		plan.First = &first
-		if first.Shortfall > 0 {
+		// Whoever earns along the way can still make up for it.
+		if first.Shortfall > 0 && !f.incomeVaries {
 			plan.Warnings = append(plan.Warnings, WarnShortfallFirst)
 		}
 		if f.incomeVaries {
@@ -232,7 +237,13 @@ func planOnboarding(f planFacts) (OnboardingPlan, error) {
 	} else if payday.After(start) {
 		plan.Warnings = append(plan.Warnings, WarnSalaryEarly)
 	}
+	warnings := slices.Clone(plan.Warnings)
 	f.fullCycle(&plan, start, end, payday)
+	if plan.Leftover = f.leftover(plan); plan.Leftover > 0 && f.useLeftover {
+		plan.Warnings = warnings
+		f.costs = plan.First.setAside(f.costs, plan.Leftover, start)
+		f.fullCycle(&plan, start, end, payday)
+	}
 	if income := *f.income; income > 0 && plan.Instalments > 0 {
 		switch {
 		case plan.Instalments*100 >= income*instalmentsVeryHigh:
@@ -271,6 +282,43 @@ func (f planFacts) firstPart(end time.Time) PlanPart {
 	return part
 }
 
+// leftover is what remains of the first part, as far as large costs need it
+// that the full cycle cannot cover.
+func (f planFacts) leftover(plan OnboardingPlan) domain.Money {
+	if plan.First == nil {
+		return 0
+	}
+	var needed domain.Money
+	uncovered := false
+	for _, c := range plan.Full.Costs {
+		needed += c.Needed
+		uncovered = uncovered || c.Postponed || (plan.Full.Shortfall > 0 && c.Due <= plan.Full.End)
+	}
+	if !uncovered {
+		return 0
+	}
+	return min(plan.First.Unallocated, needed)
+}
+
+// setAside gives money of the first part to the costs from start on, the
+// soonest first, and returns the costs with what is still missing.
+func (p *PlanPart) setAside(costs []planCost, money domain.Money, start time.Time) []planCost {
+	costs = slices.Clone(costs)
+	slices.SortStableFunc(costs, func(a, b planCost) int { return a.due.Compare(b.due) })
+	for i, c := range costs {
+		given := min(money, c.amount)
+		if c.due.Before(start) || given == 0 {
+			continue
+		}
+		money -= given
+		costs[i].amount -= given
+		p.Dated += given
+		p.Unallocated -= given
+		p.Costs = append(p.Costs, PlanCost{Name: c.name, Amount: given, Needed: c.amount, Due: c.due.Format(time.DateOnly)})
+	}
+	return slices.DeleteFunc(costs, func(c planCost) bool { return c.amount == 0 })
+}
+
 func (f planFacts) presentCycleDays() domain.Money {
 	return domain.Money(daysBetween(lastPayday(f.today, f.payday), nextPayday(f.today, f.payday)))
 }
@@ -280,7 +328,7 @@ func (f planFacts) fullCycle(plan *OnboardingPlan, start, end, payday time.Time)
 	since := start
 	if plan.First == nil {
 		since = time.Time{} // nothing else takes care of what is overdue
-	} else {
+	} else if !f.incomeVaries {
 		part.Carried = plan.First.Shortfall
 	}
 	part.addBills(f.bills, since, end, f.location, payday)

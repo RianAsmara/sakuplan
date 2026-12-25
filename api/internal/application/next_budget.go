@@ -15,11 +15,12 @@ type NextBudgetService struct {
 	categories domain.CategoryRepository
 	bills      domain.BillRepository
 	goals      domain.GoalRepository
+	cycles     payCycles
 	clock      ports.Clock
 }
 
-func NewNextBudgetService(budgets domain.BudgetRepository, categories domain.CategoryRepository, bills domain.BillRepository, goals domain.GoalRepository, clock ports.Clock) *NextBudgetService {
-	return &NextBudgetService{budgets: budgets, categories: categories, bills: bills, goals: goals, clock: clock}
+func NewNextBudgetService(budgets domain.BudgetRepository, categories domain.CategoryRepository, bills domain.BillRepository, goals domain.GoalRepository, txs domain.TransactionRepository, clock ports.Clock) *NextBudgetService {
+	return &NextBudgetService{budgets: budgets, categories: categories, bills: bills, goals: goals, cycles: payCycles{txs, budgets}, clock: clock}
 }
 
 // ProposedGoal is what one goal asks for in the cycle.
@@ -54,8 +55,12 @@ func (s *NextBudgetService) Propose(ctx context.Context, user domain.User) (Next
 	if err != nil {
 		return NextBudget{}, err
 	}
-	today, cycle := domain.CalendarDate(now), lastPayday(now, user.Payday)
-	start, end := cycle, nextPayday(now, user.Payday).AddDate(0, 0, -1)
+	today := domain.CalendarDate(now)
+	cycle, err := s.cycles.at(ctx, user, now)
+	if err != nil {
+		return NextBudget{}, err
+	}
+	start, end := cycle.start, cycle.next.AddDate(0, 0, -1)
 	var previous *domain.BudgetPeriod
 	for i, b := range budgets {
 		first, last := domain.CalendarDate(b.StartDate), domain.CalendarDate(b.EndDate)
@@ -113,12 +118,12 @@ func (s *NextBudgetService) Propose(ctx context.Context, user domain.User) (Next
 // addGoals adds what every active goal asks for: its commitment, or more when a
 // date would otherwise be missed, and never more than is missing. It reports
 // whether the user has goals at all.
-func (s *NextBudgetService) addGoals(ctx context.Context, user domain.User, out *NextBudget, cycle, end time.Time, location *time.Location) (bool, error) {
+func (s *NextBudgetService) addGoals(ctx context.Context, user domain.User, out *NextBudget, cycle payCycle, end time.Time, location *time.Location) (bool, error) {
 	goals, err := s.goals.List(ctx, user.ID, false)
 	if err != nil {
 		return false, err
 	}
-	thisCycle, err := s.goals.SpendableByGoal(ctx, user.ID, startOfDateIn(cycle, location))
+	thisCycle, err := s.goals.SpendableByGoal(ctx, user.ID, startOfDateIn(cycle.start, location))
 	if err != nil {
 		return false, err
 	}
@@ -137,8 +142,8 @@ func (s *NextBudgetService) addGoals(ctx context.Context, user domain.User, out 
 		if !g.TargetDate.IsZero() {
 			target := domain.CalendarDate(g.TargetDate)
 			date = target.Format(time.DateOnly)
-			if !target.Before(cycle) && missing > 0 {
-				amount = max(amount, ceilDiv(missing, domain.Money(paydaysUntil(cycle, target, user.Payday))))
+			if !target.Before(cycle.start) && missing > 0 {
+				amount = max(amount, ceilDiv(missing, domain.Money(paydaysUntil(cycle.payday, target, user.Payday))))
 			}
 		}
 		if amount <= 0 {

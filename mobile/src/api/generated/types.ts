@@ -1384,6 +1384,8 @@ export interface components {
             large_costs?: components["schemas"]["OnboardingCost"][] | null;
             savings?: components["schemas"]["Money"];
             reserve?: components["schemas"]["Money"] | null;
+            /** @description Sets the preview's leftover aside for large costs that are not covered. */
+            use_leftover?: boolean;
         };
         OnboardingAccount: {
             /** @description Names the account within the request. */
@@ -1479,6 +1481,8 @@ export interface components {
             one_month: components["schemas"]["Money"];
             bills_on_payday: components["schemas"]["Money"];
             instalments: components["schemas"]["Money"];
+            /** @description Money left before the payday that uncovered large costs could use. */
+            leftover: components["schemas"]["Money"];
             warnings: ("SHORTFALL_BEFORE_PAYDAY" | "SHORTFALL" | "LARGE_COSTS_POSTPONED" | "EXISTING_GOALS_DO_NOT_FIT" | "INSTALMENTS_HIGH" | "INSTALMENTS_VERY_HIGH" | "FUTURE_INCOME_NOT_COUNTED" | "SAVINGS_LOWERED" | "SALARY_ALREADY_IN")[];
             saving_goal: components["schemas"]["PreviewGoal"] | null;
             replaces: components["schemas"]["ReplacedBudget"][];

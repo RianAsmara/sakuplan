@@ -24,8 +24,8 @@ If a rule is missing or unclear, ask the product owner and record the answer und
 | remaining_savings | The larger of (a) and (b). (a) Sum over active goals: the commitment for the current cycle minus contributions since the cycle began, at least 0 and at most `target - contributed in total`. Nothing before the goal's `commitment_starts_on` (default: the day it was created). (b) The budget's savings commitment minus contributions since the budget's start, at least 0. Only contributions from spendable accounts reduce a commitment; every contribution counts towards the target. |
 | buffer | The larger of the profile's and the budget's minimum buffer. Zero while the user has released it, which lasts until payday. |
 | the budget | The active budget covering today, and an active budget that ended since the last payday. If both exist, the larger savings remainder and the larger buffer count. |
-| payday | The next payday strictly after today. A day the month does not have moves to the month's last day. |
-| cycle | From the last payday, today included, through the day before the next one. |
+| payday | The next payday strictly after today, or the one after it once the salary is in (see Early salary). A day the month does not have moves to the month's last day. |
+| cycle | From the last payday, today included, through the day before the next one. An early salary begins it sooner. |
 | days_remaining | Calendar days from today through payday, both included. |
 | days_until_payday | `days_remaining - 1`. This is the figure for "N hari lagi gajian". |
 
@@ -36,6 +36,15 @@ comes out low, never high. While no income has been recorded since payday (or in
 the first account was added on or after that payday: its opening balance may already hold the salary.
 Keeping the old period instead would say more is safe: balance 1,000,000 with a bill of 1,500,000 on the 1st would
 show 1,000,000 on the 25th, where the truth without a salary is -500,000.
+
+**Early salary.** Income in the category Gaji, recorded on one of the seven days before a payday, is that payday's salary.
+The new cycle begins on that day: bills are held through the payday after next, contributions count for the new cycle, and
+goals and budgets that start on the payday ask for their money. It stays so after the payday. A budget that starts in those
+seven days and ends the day before the payday after next, which the onboarding makes, says the same. Gaji from the eighth
+day of the cycle to the eighth day before the payday means the user is paid more often than monthly; then nothing changes.
+Example: 23 December, 9,400,000 with the salary in it, bills 3,400,000 in January, goal 300,000, reserve 400,000:
+5,300,000 until 25 January. Until 25 December the figure would otherwise be 8,700,000. A salary recorded in another
+category is not recognised.
 
 ### Worked example
 
@@ -111,6 +120,9 @@ Full formulas and examples: `docs/superpowers/specs/2026-12-24-onboarding-plan-d
 
 - One salary is counted once: as money in hand, or as income of the cycle.
 - An unanswered question never makes money available. Without income, bills or living costs there is no plan, only records.
+- With varying income, a gap before the payday is shown as a note and not carried into the next cycle.
+- Money left before the payday can be set aside for large costs that are not covered, the soonest first, if the user
+  chooses so. The first budget holds it until the payday; to keep it after that it has to be contributed to the goal.
 - Example of a salary that came early: 24 December, payday 25, 8,400,000 in hand with the December salary in it, bills
   3,400,000, living 3,400,000 a month. It must last through 24 January: 8,000,000 - 3,400,000 - 3,513,334 - 400,000
   reserve = 686,666 left. The other 400,000 is older money and is not planned.
@@ -145,3 +157,6 @@ Full formulas and examples: `docs/superpowers/specs/2026-12-24-onboarding-plan-d
 | 2026-12-24 | Does onboarding fill in the savings? | No. It shows the most that fits; the user chooses. |
 | 2026-12-24 | Does expected daily or weekly income count before it is received? | No, only money in hand. |
 | 2026-12-25 | What happens to the money and bills of a deleted account? | The user moves the money or leaves it and sees the effect; active bills need another account; it can be brought back. |
+| 2026-12-26 | Does an early salary extend safe-to-spend to the payday after next? | Yes, from the day it is recorded. |
+| 2026-12-26 | Does a gap before payday carry over for someone with varying income? | No, it is a note. |
+| 2026-12-26 | May money left before payday go to an uncovered large cost? | Yes, if the user chooses it. |

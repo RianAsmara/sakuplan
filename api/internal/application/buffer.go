@@ -11,13 +11,14 @@ import (
 type BufferService struct {
 	users  domain.UserRepository
 	audits domain.AuditRepository
+	cycles payCycles
 	uow    ports.UnitOfWork
 	clock  ports.Clock
 	ids    ports.IDGenerator
 }
 
-func NewBufferService(users domain.UserRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *BufferService {
-	return &BufferService{users: users, audits: audits, uow: uow, clock: clock, ids: ids}
+func NewBufferService(users domain.UserRepository, audits domain.AuditRepository, txs domain.TransactionRepository, budgets domain.BudgetRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *BufferService {
+	return &BufferService{users: users, audits: audits, cycles: payCycles{txs, budgets}, uow: uow, clock: clock, ids: ids}
 }
 
 // SetReleased releases or restores the buffer and returns the user as stored.
@@ -33,19 +34,26 @@ func (s *BufferService) SetReleased(ctx context.Context, userID string, released
 		if err != nil {
 			return err
 		}
-		since, action, changed := lastPayday(now, user.Payday), "buffer.restored", false
+		cycle, err := s.cycles.at(txctx, user, now)
+		if err != nil {
+			return err
+		}
+		since, action, changed := cycle.start, "buffer.restored", false
 		if released {
 			action = "buffer.released"
 			changed, err = s.users.ReleaseBuffer(txctx, userID, domain.CalendarDate(now), since, now)
 		} else {
 			changed, err = s.users.RestoreBuffer(txctx, userID, since, now)
 		}
-		if err != nil || !changed {
+		if err != nil {
 			return err
 		}
-		if err = s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: action, TargetType: "user", TargetID: userID, OccurredAt: now}); err != nil {
-			return err
+		if changed {
+			if err = s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: action, TargetType: "user", TargetID: userID, OccurredAt: now}); err != nil {
+				return err
+			}
 		}
+		// Also without a change: a release of an earlier cycle may be gone.
 		user, err = s.users.GetByID(txctx, userID)
 		return err
 	})

@@ -106,8 +106,15 @@ func (s *Store) ReleaseBuffer(ctx context.Context, id string, today, since, at t
 	return err == nil && tag.RowsAffected() == 1, mapError(err)
 }
 func (s *Store) RestoreBuffer(ctx context.Context, id string, since, at time.Time) (bool, error) {
-	tag, err := s.db(ctx).Exec(ctx, `UPDATE users SET buffer_released_on=NULL,updated_at=$3 WHERE id=$1 AND buffer_released_on >= $2::date`, id, since, at)
-	return err == nil && tag.RowsAffected() == 1, mapError(err)
+	// An older release goes too: a cycle can start earlier again when an early
+	// salary is reversed, and the release would come back with it.
+	var current bool
+	err := s.db(ctx).QueryRow(ctx, `WITH old AS (SELECT id,buffer_released_on FROM users WHERE id=$1 FOR UPDATE)
+		UPDATE users u SET buffer_released_on=NULL,updated_at=$3 FROM old WHERE u.id=old.id AND old.buffer_released_on IS NOT NULL RETURNING old.buffer_released_on >= $2::date`, id, since, at).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return current, mapError(err)
 }
 func (s *Store) UpdateUserProfile(ctx context.Context, u domain.User) (domain.User, error) {
 	_, err := s.db(ctx).Exec(ctx, `UPDATE users SET display_name=$3,currency=$4,timezone=$5,payday=$6,minimum_buffer=$7,ai_consent=$8,ai_consent_version=$9,ai_consent_at=$10,updated_at=$11 WHERE id=$1 AND email=$2`, u.ID, u.Email, u.DisplayName, u.Currency, u.Timezone, u.Payday, u.MinimumBuffer, u.AIConsent, u.AIConsentVersion, u.AIConsentAt, u.UpdatedAt)
@@ -440,6 +447,23 @@ func (s *Store) CashFlowTotals(ctx context.Context, u string, start, end time.Ti
 	var income, expenses domain.Money
 	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) FROM financial_transactions WHERE user_id=$1 AND type IN ('income','expense') AND reversed_by_id IS NULL AND occurred_at >= $2 AND occurred_at < $3`, u, start, end).Scan(&income, &expenses)
 	return income, expenses, mapError(err)
+}
+
+func (s *Store) IncomeTimes(ctx context.Context, u, category string, start, end time.Time) ([]time.Time, error) {
+	rows, err := s.db(ctx).Query(ctx, `SELECT occurred_at FROM financial_transactions WHERE user_id=$1 AND type='income' AND category_id=$2 AND reversed_by_id IS NULL AND occurred_at >= $3 AND occurred_at < $4 ORDER BY occurred_at`, u, category, start, end)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	out := []time.Time{}
+	for rows.Next() {
+		var at time.Time
+		if err = rows.Scan(&at); err != nil {
+			return nil, mapError(err)
+		}
+		out = append(out, at)
+	}
+	return out, mapError(rows.Err())
 }
 
 // CashFlowTrend buckets on the calendar of start's timezone.

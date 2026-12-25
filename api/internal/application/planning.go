@@ -35,7 +35,11 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
-	payday := nextPayday(at, user.Payday)
+	cycle, err := payCycles{s.txs, s.budgets}.at(ctx, user, at)
+	if err != nil {
+		return domain.SafeToSpend{}, err
+	}
+	payday := cycle.next
 	bills, err := s.bills.List(ctx, user.ID, true)
 	if err != nil {
 		return domain.SafeToSpend{}, err
@@ -44,20 +48,27 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
-	since := lastPayday(at, user.Payday)
-	remainingSavings, err := s.goalCommitments(ctx, user.ID, at, since)
+	since := cycle.start
+	// With an early salary the cycle of the coming payday counts already, so
+	// what begins on that payday does too.
+	counted := laterOf(domain.CalendarDate(at), cycle.payday)
+	remainingSavings, err := s.goalCommitments(ctx, user.ID, at, counted, since)
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
 	buffer := user.MinimumBuffer
-	budgets, err := s.budgets.ListReserving(ctx, user.ID, domain.CalendarDate(at), since)
+	budgets, err := s.budgets.ListReserving(ctx, user.ID, counted, since)
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
 	// The goals and the budgets describe the same savings, so the largest
 	// commitment counts, not all of them.
 	for _, budget := range budgets {
-		contributed, sumErr := s.goals.SpendableByGoal(ctx, user.ID, startOfDateIn(budget.StartDate, at.Location()))
+		from := domain.CalendarDate(budget.StartDate)
+		if from.Equal(cycle.payday) {
+			from = since
+		}
+		contributed, sumErr := s.goals.SpendableByGoal(ctx, user.ID, startOfDateIn(from, at.Location()))
 		if sumErr != nil {
 			return domain.SafeToSpend{}, sumErr
 		}
@@ -72,7 +83,7 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	if released {
 		buffer = 0
 	}
-	awaiting, err := s.awaitingIncome(ctx, user, at)
+	awaiting, err := s.awaitingIncome(ctx, user, at, cycle)
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
@@ -97,9 +108,9 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 }
 
 // goalCommitments sums what active goals still ask for in the cycle that began
-// on the payday since. A goal never needs more than what is missing from its
+// on since. Goals that start after counted do not ask yet. A goal never needs more than what is missing from its
 // target.
-func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at, since time.Time) (domain.Money, error) {
+func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at, counted, since time.Time) (domain.Money, error) {
 	goals, err := s.goals.List(ctx, userID, true)
 	if err != nil {
 		return 0, err
@@ -110,7 +121,7 @@ func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at
 	}
 	var total domain.Money
 	for _, goal := range goals {
-		if domain.CalendarDate(at).Before(domain.CalendarDate(goal.CommitmentStartsOn)) {
+		if counted.Before(domain.CalendarDate(goal.CommitmentStartsOn)) {
 			continue
 		}
 		contributed, err := s.goals.ContributedTotal(ctx, userID, goal.ID)
@@ -127,15 +138,18 @@ func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at
 	return total, nil
 }
 
-// earlySalaryDays is how long before payday income still counts as that salary,
-// because salaries come early around weekends.
+// earlySalaryDays is how long before payday any income, whatever its category,
+// still answers the question for that salary.
 const earlySalaryDays = 3
 
 // awaitingIncome tells whether to ask for the salary of the last payday: no
 // income is recorded for it, and it is not in the opening balance of the user's
 // first account. It changes no figure.
-func (s *PlanningService) awaitingIncome(ctx context.Context, user domain.User, at time.Time) (bool, error) {
-	payday := lastPayday(at, user.Payday)
+func (s *PlanningService) awaitingIncome(ctx context.Context, user domain.User, at time.Time, cycle payCycle) (bool, error) {
+	if cycle.early() {
+		return false, nil
+	}
+	payday := cycle.payday
 	accounts, err := s.accounts.List(ctx, user.ID, true)
 	if err != nil {
 		return false, err
@@ -145,7 +159,7 @@ func (s *PlanningService) awaitingIncome(ctx context.Context, user domain.User, 
 	}) {
 		return false, nil
 	}
-	start, end := datesIn(payday.AddDate(0, 0, -earlySalaryDays), nextPayday(at, user.Payday), at.Location())
+	start, end := datesIn(payday.AddDate(0, 0, -earlySalaryDays), cycle.next, at.Location())
 	income, _, err := s.txs.CashFlowTotals(ctx, user.ID, start, end)
 	return income == 0, err
 }
