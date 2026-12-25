@@ -60,7 +60,12 @@ borders, no accent bar on one side of a box.
 
 ## Splash screen
 
-Logo and name in white on `terjagaTua`, so a signed-in user goes from the splash into the same green on Beranda. It
-stays until the fonts and the session are ready, for at most 4 seconds; after that a spinner takes over.
-`mobile/assets/splash-icon.png` is 192 dp wide, and Android 12 and later cut it to a circle of that width: keep the
-artwork inside it. Changing it needs `npx expo prebuild -p android` and a new build.
+An empty pocket on `terjagaTua`; a coin falls in, the pocket gives way a little, and the name comes in below it (0.9 s). Then it
+fades into the app, which has the same green on Beranda.
+
+- The system shows `mobile/assets/splash-icon.png` first: 192 dp wide, cut to a circle of that width on Android 12 and later.
+- `mobile/modules/motion-splash` takes over with the same picture and plays the motion with Android's MotionLayout. The motion is
+  in `res/xml/motion_splash_scene.xml`, its shapes come from `docs/design/logo/splash-parts.md`. When the shapes change, change
+  both, or the picture jumps. With animations switched off in Android it goes to the last frame at once.
+- It waits for the fonts and the session, for at most 4 seconds; after that a spinner takes over.
+- Any change here needs a new APK.

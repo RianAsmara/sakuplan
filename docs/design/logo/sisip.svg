@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <defs>
+    <radialGradient id="radial-gradient-1" cx="540" cy="-176.88" r="693.68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2c14e"/>
+      <stop offset="0.93" stop-color="#f2c14e"/>
+      <stop offset="1" stop-color="#d99a2b"/>
+    </radialGradient>
+  </defs>
+  <title>sisip</title>
+  <g id="background">
+    <rect id="latar" x="0" y="0" width="1080" height="1080" fill="#006b5e"/>
+  </g>
+  <g id="foreground">
+    <path id="dalam-saku" d="M291.6 470.8 L291.6 411 C291.6 380.514 316.314 355.8 346.8 355.8 L733.2 355.8 C763.686 355.8 788.4 380.514 788.4 411 L788.4 470.8 C628.479 532.133 451.521 532.133 291.6 470.8 Z" fill="#003f38"/>
+    <circle id="uang-bebas" cx="540" cy="447.8" r="170.2" fill="url(#radial-gradient-1)"/>
+    <path id="kain-saku" d="M291.6 470.8 C451.521 532.133 628.479 532.133 788.4 470.8 L788.4 664 C788.4 740.215 726.615 802 650.4 802 L429.6 802 C353.385 802 291.6 740.215 291.6 664 Z" fill="#ffffff"/>
+    <path id="uang-disisihkan" d="M377.2 497.42 C484.196 523.252 595.804 523.252 702.8 497.42 C680.961 569.043 614.878 617.979 540 617.979 C465.122 617.979 399.039 569.043 377.2 497.42 Z" fill="#bfe3da"/>
+  </g>
+</svg>

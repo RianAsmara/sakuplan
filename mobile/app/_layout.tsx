@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useState } from 'react'
 import { Slot } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
@@ -9,12 +9,10 @@ import tamaguiConfig from '../tamagui.config'
 import { clearCacheOnUserChange } from '../src/auth/clearCacheOnUserChange'
 import { useAuthStore } from '../src/auth/store'
 import { useHydrateSession } from '../src/auth/useHydrateSession'
+import { Splash } from '../src/splash/Splash'
 import { useFreshFigures } from '../src/time/useFreshFigures'
 import { useAppFontsReady } from '../src/theme/fonts'
 import { useUpdateChecks } from '../src/updates/useUpdateChecks'
-
-/** On a slow connection, show a spinner rather than a splash that looks frozen. */
-const MAX_SPLASH_MS = 4000
 
 void SplashScreen.preventAutoHideAsync()
 
@@ -29,21 +27,14 @@ export default function RootLayout() {
   const isHydrating = useAuthStore((state) => state.isHydrating)
   const ready = fontsReady && !isHydrating
 
-  useEffect(() => {
-    if (ready) {
-      SplashScreen.hide()
-      return
-    }
-    const timer = setTimeout(() => SplashScreen.hide(), MAX_SPLASH_MS)
-    return () => clearTimeout(timer)
-  }, [ready])
+  const [opened, setOpened] = useState(false)
 
   return (
     <SafeAreaProvider>
       <TamaguiProvider config={tamaguiConfig} defaultTheme="light">
         <Theme name="light">
           <QueryClientProvider client={queryClient}>
-            <StatusBar style={ready ? 'dark' : 'light'} />
+            <StatusBar style={ready && opened ? 'dark' : 'light'} />
             {ready ? (
               <Slot />
             ) : (
@@ -57,6 +48,7 @@ export default function RootLayout() {
                 <Spinner size="large" color="$putih" />
               </YStack>
             )}
+            {opened ? null : <Splash ready={ready} onDone={() => setOpened(true)} />}
           </QueryClientProvider>
         </Theme>
       </TamaguiProvider>

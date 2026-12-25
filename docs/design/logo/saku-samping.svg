@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <defs>
+    <radialGradient id="radial-gradient-1" cx="791" cy="292" r="324.9" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2c14e"/>
+      <stop offset="0.84" stop-color="#f2c14e"/>
+      <stop offset="1" stop-color="#d99a2b"/>
+    </radialGradient>
+  </defs>
+  <title>saku-samping</title>
+  <g id="background">
+    <rect id="latar" x="0" y="0" width="1080" height="1080" fill="#006b5e"/>
+  </g>
+  <g id="foreground">
+    <path id="dalam-saku" d="M466.1 292 L705.5 292 C752.72 292 791 330.28 791 377.5 L791 616.9 C611.563 616.9 466.1 471.437 466.1 292 Z" fill="#003f38"/>
+    <circle id="uang" cx="604.8" cy="478.2" r="150.1" fill="url(#radial-gradient-1)"/>
+    <path id="kain-saku" d="M382.5 292 L466.1 292 C466.1 471.437 611.563 616.9 791 616.9 L791 620.7 C791 715.141 714.441 791.7 620 791.7 L468 791.7 C373.559 791.7 297 715.141 297 620.7 L297 377.5 C297 330.28 335.28 292 382.5 292 Z" fill="#ffffff"/>
+  </g>
+</svg>

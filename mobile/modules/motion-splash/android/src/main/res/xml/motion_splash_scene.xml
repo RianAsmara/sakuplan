@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The coin falls into the pocket, the pocket gives way a little, then the name comes in below it. -->
+<MotionScene xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:app="http://schemas.android.com/apk/res-auto">
+
+  <!-- Exactly the system splash: a pocket without a coin in the centre of the screen. -->
+  <ConstraintSet android:id="@+id/empty">
+    <Constraint
+      android:id="@id/coin"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      app:layout_constraintBottom_toBottomOf="@id/lining"
+      app:layout_constraintEnd_toEndOf="@id/lining"
+      app:layout_constraintStart_toStartOf="@id/lining"
+      app:layout_constraintTop_toTopOf="@id/lining"
+      android:alpha="0"
+      android:translationY="-88dp" />
+    <Constraint
+      android:id="@id/shade"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      app:layout_constraintBottom_toBottomOf="@id/lining"
+      app:layout_constraintEnd_toEndOf="@id/lining"
+      app:layout_constraintStart_toStartOf="@id/lining"
+      app:layout_constraintTop_toTopOf="@id/lining"
+      android:alpha="0" />
+    <Constraint
+      android:id="@id/name"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="20dp"
+      app:layout_constraintEnd_toEndOf="parent"
+      app:layout_constraintStart_toStartOf="parent"
+      app:layout_constraintTop_toBottomOf="@id/lining"
+      android:alpha="0"
+      android:translationY="12dp" />
+  </ConstraintSet>
+
+  <ConstraintSet android:id="@+id/landed">
+    <Constraint
+      android:id="@id/coin"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      app:layout_constraintBottom_toBottomOf="@id/lining"
+      app:layout_constraintEnd_toEndOf="@id/lining"
+      app:layout_constraintStart_toStartOf="@id/lining"
+      app:layout_constraintTop_toTopOf="@id/lining" />
+    <Constraint
+      android:id="@id/shade"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      app:layout_constraintBottom_toBottomOf="@id/lining"
+      app:layout_constraintEnd_toEndOf="@id/lining"
+      app:layout_constraintStart_toStartOf="@id/lining"
+      app:layout_constraintTop_toTopOf="@id/lining" />
+    <Constraint
+      android:id="@id/name"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="20dp"
+      app:layout_constraintEnd_toEndOf="parent"
+      app:layout_constraintStart_toStartOf="parent"
+      app:layout_constraintTop_toBottomOf="@id/lining"
+      android:alpha="0"
+      android:translationY="12dp" />
+  </ConstraintSet>
+
+  <ConstraintSet android:id="@+id/named">
+    <Constraint
+      android:id="@id/lining"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      android:layout_marginBottom="56dp"
+      app:layout_constraintBottom_toBottomOf="parent"
+      app:layout_constraintEnd_toEndOf="parent"
+      app:layout_constraintStart_toStartOf="parent"
+      app:layout_constraintTop_toTopOf="parent" />
+    <Constraint
+      android:id="@id/coin"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      app:layout_constraintBottom_toBottomOf="@id/lining"
+      app:layout_constraintEnd_toEndOf="@id/lining"
+      app:layout_constraintStart_toStartOf="@id/lining"
+      app:layout_constraintTop_toTopOf="@id/lining" />
+    <Constraint
+      android:id="@id/shade"
+      android:layout_width="96dp"
+      android:layout_height="97.11dp"
+      app:layout_constraintBottom_toBottomOf="@id/lining"
+      app:layout_constraintEnd_toEndOf="@id/lining"
+      app:layout_constraintStart_toStartOf="@id/lining"
+      app:layout_constraintTop_toTopOf="@id/lining" />
+    <Constraint
+      android:id="@id/name"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="20dp"
+      app:layout_constraintEnd_toEndOf="parent"
+      app:layout_constraintStart_toStartOf="parent"
+      app:layout_constraintTop_toBottomOf="@id/lining" />
+  </ConstraintSet>
+
+  <Transition
+    app:constraintSetEnd="@id/landed"
+    app:constraintSetStart="@id/empty"
+    app:duration="380"
+    app:motionInterpolator="easeIn">
+    <KeyFrameSet>
+      <KeyAttribute android:alpha="1" app:framePosition="25" app:motionTarget="@id/coin" />
+      <KeyAttribute android:alpha="0" app:framePosition="70" app:motionTarget="@id/shade" />
+    </KeyFrameSet>
+  </Transition>
+
+  <Transition
+    app:autoTransition="animateToEnd"
+    app:constraintSetEnd="@id/named"
+    app:constraintSetStart="@id/landed"
+    app:duration="520"
+    app:motionInterpolator="easeOut">
+    <KeyFrameSet>
+      <KeyAttribute android:translationY="5dp" app:framePosition="20" app:motionTarget="mark" />
+      <KeyAttribute android:alpha="0" app:framePosition="25" app:motionTarget="@id/name" />
+    </KeyFrameSet>
+  </Transition>
+</MotionScene>
