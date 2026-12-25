@@ -479,6 +479,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/budgets/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A proposal for the present payday cycle, without storing it. It copies the last budget's income, buffer and allocations, and calculates bills and goals again. The period leaves out days another active budget covers. */
+        get: operations["proposeNextBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/budgets/{id}/allocations/{category_id}": {
         parameters: {
             query?: never;
@@ -1018,6 +1035,27 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "rule_based" | "ai_assisted";
             allocations: components["schemas"]["BudgetAllocation"][];
+        };
+        NextBudget: {
+            /** Format: date */
+            start_date: string;
+            /** Format: date */
+            end_date: string;
+            /** @description Last day of the copied budget; empty without one. */
+            previous_end: string;
+            expected_income: components["schemas"]["Money"];
+            fixed_bills: components["schemas"]["Money"];
+            savings_commitment: components["schemas"]["Money"];
+            minimum_buffer: components["schemas"]["Money"];
+            allocations: {
+                [key: string]: components["schemas"]["Money"];
+            };
+            goals: {
+                name: string;
+                amount: components["schemas"]["Money"];
+                /** @description Empty without a date. */
+                target_date: string;
+            }[];
         };
         CreateBillRequest: {
             name: string;
@@ -2329,6 +2367,35 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    proposeNextBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextBudget"];
+                };
+            };
+            /** @description An active budget covers today. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     setBudgetAllocation: {

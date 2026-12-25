@@ -38,6 +38,7 @@ type Services struct {
 	Notifications   *application.NotificationService
 	Suggestions     *application.SuggestionService
 	Onboarding      *application.OnboardingService
+	NextBudget      *application.NextBudgetService
 }
 
 type Server struct {
@@ -122,6 +123,7 @@ func (s *Server) routes() {
 	secured.Post("/budgets", s.createBudget)
 	secured.Post("/budgets/:id/activate", s.activateBudget)
 	secured.Get("/budgets/active", s.activeBudget)
+	secured.Get("/budgets/next", s.nextBudget)
 	secured.Put("/budgets/:id/allocations/:category_id", s.setBudgetAllocation)
 
 	secured.Get("/bills", s.listBills)

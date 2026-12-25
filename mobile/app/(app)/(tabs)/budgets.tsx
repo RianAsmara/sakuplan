@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useRouter } from 'expo-router'
 import { XStack, YStack } from 'tamagui'
 import { ApiError } from '../../../src/api/errors'
@@ -14,6 +14,7 @@ import { budgetPeriodLabel, budgetPeriodRange } from '../../../src/budgets/budge
 import { riskLevelMeta } from '../../../src/budgets/riskLevel'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
 import { shortfallOf, useCreateAndActivateBudget } from '../../../src/budgets/useCreateAndActivateBudget'
+import { useNextBudget, type NextBudget } from '../../../src/budgets/useNextBudget'
 import { useCreateBudgetRecommendation } from '../../../src/budgets/useCreateBudgetRecommendation'
 import { useSafeToSpend } from '../../../src/budgets/useSafeToSpend'
 import { useSetBudgetAllocation } from '../../../src/budgets/useSetBudgetAllocation'
@@ -37,7 +38,7 @@ import {
 import { EmptyState, ErrorState, SkeletonRows } from '../../../src/components/states'
 import { RupiahInput } from '../../../src/components/RupiahInput'
 import { TextField } from '../../../src/components/TextField'
-import { endOfMonth, noonUTC, startOfMonth, toDateOnly } from '../../../src/format/date'
+import { formatDateID, fromDateOnly, noonUTC } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { useCashFlowReport } from '../../../src/reports/useCashFlowReport'
 import { promotedSuggestionCount } from '../../../src/suggestions/suggestionDisplay'
@@ -45,8 +46,6 @@ import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggesti
 import { useToday } from '../../../src/time/today'
 
 type RecommendationMode = components['schemas']['RecommendationRequest']['mode']
-
-const toBudgetDate = (date: Date) => noonUTC(toDateOnly(date))
 
 const MODE_LABELS: Record<RecommendationMode, string> = {
   conservative: 'Konservatif',
@@ -139,8 +138,7 @@ function AllocationRow({
   )
 }
 
-/** A null `amount` is one the API did not send. It is never shown as zero. */
-function Row({ label, amount, strong }: { label: string; amount: number | null; strong?: boolean }) {
+function Row({ label, amount, strong }: { label: string; amount: number; strong?: boolean }) {
   return (
     <XStack
       justifyContent="space-between"
@@ -152,27 +150,23 @@ function Row({ label, amount, strong }: { label: string; amount: number | null; 
       <Body flex={1} fontWeight={strong ? '700' : '400'}>
         {label}
       </Body>
-      {amount === null ? (
-        <Meta>Belum diketahui</Meta>
-      ) : (
-        <Amount color={amount < 0 ? '$peringatan' : '$tinta'}>{formatRupiah(amount)}</Amount>
-      )}
+      <Amount color={amount < 0 ? '$peringatan' : '$tinta'}>{formatRupiah(amount)}</Amount>
     </XStack>
   )
 }
 
-function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }) {
+/** Starts from the proposal of the API, which covers the present payday cycle. */
+function BudgetWizard({ next }: { next: NextBudget }) {
   const [step, setStep] = useState<'basics' | 'allocate' | 'review'>('basics')
-  const [expectedIncome, setExpectedIncome] = useState(0)
-  const [typedSavings, setTypedSavings] = useState(0)
+  const [expectedIncome, setExpectedIncome] = useState(next.expected_income)
+  const [typedSavings, setTypedSavings] = useState(next.savings_commitment)
   // Only used while the user has typed no savings of their own.
   const [suggestedSavings, setSuggestedSavings] = useState(0)
   const savingsCommitment = typedSavings > 0 ? typedSavings : suggestedSavings
-  // From the API. null when it did not say; the plan then has no total.
-  const [fixedBills, setFixedBills] = useState<number | null>(null)
-  const [minimumBuffer, setMinimumBuffer] = useState(minimumBufferDefault)
+  const fixedBills = next.fixed_bills
+  const [minimumBuffer, setMinimumBuffer] = useState(next.minimum_buffer)
   const [mode, setMode] = useState<RecommendationMode>('balanced')
-  const [allocations, setAllocations] = useState<Record<string, number>>({})
+  const [allocations, setAllocations] = useState<Record<string, number>>(next.allocations)
   const [usedRecommendation, setUsedRecommendation] = useState(false)
   // A draft that was saved but not activated. Editing the figures drops it.
   const [draftId, setDraftId] = useState<string | null>(null)
@@ -181,19 +175,24 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
   const recommend = useCreateBudgetRecommendation()
   const createAndActivate = useCreateAndActivateBudget()
 
-  const unallocated =
-    fixedBills === null
-      ? null
-      : computeUnallocated({ expectedIncome, fixedBills, savingsCommitment, minimumBuffer, allocations })
+  const unallocated = computeUnallocated({ expectedIncome, fixedBills, savingsCommitment, minimumBuffer, allocations })
   const shortfall = shortfallOf(createAndActivate.error)
   const isConflict =
     createAndActivate.error instanceof ApiError && createAndActivate.error.status === 409
 
-  /** Bills come from the API either way; `useSuggestion` decides about the rest. */
-  function startAllocating(useSuggestion: boolean) {
+  /** Goes on with the allocations as they are: those of the last period, or none. */
+  function fillIn() {
+    setSuggestedSavings(0)
+    setUsedRecommendation(false)
+    recommend.reset()
+    setStep('allocate')
+  }
+
+  function suggest() {
     recommend.mutate(
       {
         expected_income: expectedIncome,
+        fixed_bills: fixedBills,
         debt_payments: 0,
         minimum_buffer: minimumBuffer,
         requested_savings: typedSavings,
@@ -201,10 +200,9 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
       },
       {
         onSuccess: (data) => {
-          setFixedBills(Number.isSafeInteger(data.fixed_bills) ? data.fixed_bills : null)
-          setSuggestedSavings(useSuggestion ? data.savings_commitment : 0)
-          if (useSuggestion) setAllocations(data.allocations)
-          setUsedRecommendation(useSuggestion)
+          setSuggestedSavings(data.savings_commitment)
+          setAllocations(data.allocations)
+          setUsedRecommendation(true)
           setStep('allocate')
         },
       },
@@ -219,11 +217,10 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
 
   function handleSubmit(acknowledgeShortfall: boolean) {
     if (createAndActivate.isPending) return
-    const now = new Date()
     createAndActivate.mutate({
       input: {
-        start_date: toBudgetDate(startOfMonth(now)),
-        end_date: toBudgetDate(endOfMonth(now)),
+        start_date: noonUTC(next.start_date),
+        end_date: noonUTC(next.end_date),
         expected_income: expectedIncome,
         savings_commitment: savingsCommitment,
         minimum_buffer: minimumBuffer,
@@ -238,10 +235,14 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
 
   if (step === 'basics') {
     const ready = expectedIncome > 0
+    const copied = next.previous_end !== ''
     return (
       <YStack gap="$5">
+        <Body>
+          {`Untuk ${budgetPeriodLabel(next)}.${copied ? ' Angkanya disalin dari periode lalu. Tagihan dan target dihitung ulang.' : ''}`}
+        </Body>
         <YStack gap="$1">
-          <FieldLabel htmlFor="budget-income">Pemasukan bulan ini (Rp)</FieldLabel>
+          <FieldLabel htmlFor="budget-income">Pemasukan periode ini (Rp)</FieldLabel>
           <RupiahInput id="budget-income" value={expectedIncome} onChangeValue={setExpectedIncome} />
         </YStack>
         <YStack gap="$1">
@@ -251,6 +252,11 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
             value={typedSavings}
             onChangeValue={setTypedSavings}
           />
+          {next.goals.map((goal) => (
+            <Meta key={goal.name}>
+              {`${goal.name} perlu ${formatRupiah(goal.amount)}${goal.target_date ? `, targetnya ${formatDateID(fromDateOnly(goal.target_date).toISOString())}` : ''}.`}
+            </Meta>
+          ))}
         </YStack>
         <YStack gap="$1">
           <FieldLabel htmlFor="budget-buffer">Batas aman minimum (Rp)</FieldLabel>
@@ -277,25 +283,25 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
         </YStack>
         {recommend.isError ? (
           <ErrorBanner>
-            Tagihan bulan ini belum bisa dimuat, jadi sisa uangmu belum bisa dihitung. Coba lagi.
+            Saran belum bisa dihitung. Coba lagi, atau isi sendiri.
           </ErrorBanner>
         ) : null}
         <YStack gap="$2">
           <PrimaryButton
             disabled={!ready || recommend.isPending}
             opacity={ready && !recommend.isPending ? 1 : 0.5}
-            onPress={() => startAllocating(true)}
+            onPress={copied ? fillIn : suggest}
           >
             <ButtonLabel color="$putih">
-              {recommend.isPending ? 'Menghitung...' : 'Hitung saran alokasi'}
+              {recommend.isPending ? 'Menghitung...' : copied ? 'Pakai alokasi periode lalu' : 'Hitung saran alokasi'}
             </ButtonLabel>
           </PrimaryButton>
           <SecondaryButton
             disabled={!ready || recommend.isPending}
             opacity={ready && !recommend.isPending ? 1 : 0.5}
-            onPress={() => startAllocating(false)}
+            onPress={copied ? suggest : fillIn}
           >
-            <ButtonLabel color="$terjagaTua">Isi sendiri</ButtonLabel>
+            <ButtonLabel color="$terjagaTua">{copied ? 'Hitung saran alokasi baru' : 'Isi sendiri'}</ButtonLabel>
           </SecondaryButton>
         </YStack>
       </YStack>
@@ -312,17 +318,11 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
   const plan = (
     <YStack>
       <Row label="Pemasukan" amount={expectedIncome} />
-      <Row label="Tagihan bulan ini" amount={bills === null ? null : -bills} />
+      <Row label="Tagihan periode ini" amount={-bills} />
       <Row label="Ditabung" amount={-savingsCommitment} />
       <Row label="Batas aman minimum" amount={-minimumBuffer} />
       <Row label="Alokasi kategori" amount={-sumAllocations(allocations)} />
-      <Row label={left !== null && left < 0 ? 'Kurang' : 'Belum dialokasikan'} amount={left} strong />
-      {left === null ? (
-        <Meta>
-          Server belum mengirim tagihan bulan ini, jadi sisa uangmu belum bisa dihitung. Tagihan tetap diperiksa
-          saat anggaran diaktifkan.
-        </Meta>
-      ) : null}
+      <Row label={left < 0 ? 'Kurang' : 'Belum dialokasikan'} amount={left} strong />
     </YStack>
   )
 
@@ -337,7 +337,7 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
           <Meta>
             {typedSavings > 0 && recommendation && recommendation.savings_commitment !== typedSavings
               ? `Saran tabungan ${formatRupiah(recommendation.savings_commitment)}; isianmu ${formatRupiah(typedSavings)} tetap dipakai.`
-              : 'Saran sudah menyisihkan tagihan bulan ini. Ubah angkanya kalau perlu.'}
+              : 'Saran sudah menyisihkan tagihan periode ini. Ubah angkanya kalau perlu.'}
           </Meta>
         ) : null}
         {expenseCategories.isError && !expenseCategories.data ? (
@@ -376,7 +376,7 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
           {`Rencana ini lebih besar ${formatRupiah(shortfall.shortfall)} dari pemasukanmu. Kurangi alokasinya, atau tetap aktifkan kalau memang disengaja.`}
         </ErrorBanner>
       ) : isConflict ? (
-        <ErrorBanner>Sudah ada anggaran aktif untuk bulan ini.</ErrorBanner>
+        <ErrorBanner>Sudah ada anggaran aktif di periode ini.</ErrorBanner>
       ) : createAndActivate.isError ? (
         <ErrorBanner>Anggaran belum aktif. Coba lagi.</ErrorBanner>
       ) : null}
@@ -400,6 +400,17 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
         </SecondaryButton>
       </YStack>
     </YStack>
+  )
+}
+
+function NewBudget() {
+  const next = useNextBudget(useId())
+  // A later answer renews bills and period, but never what the user typed.
+  if (next.data) return <BudgetWizard next={next.data} />
+  return next.isError ? (
+    <ErrorState what="periode dan tagihanmu" onRetry={() => void next.refetch()} retrying={next.isFetching} />
+  ) : (
+    <SkeletonRows />
   )
 }
 
@@ -503,10 +514,10 @@ export default function BudgetsScreen() {
       ) : activeBudget.isLoading ? (
         <SkeletonRows />
       ) : creating ? (
-        <BudgetWizard minimumBufferDefault={user?.minimum_buffer ?? 0} />
+        <NewBudget />
       ) : (
         <EmptyState
-          title="Belum ada anggaran bulan ini"
+          title="Belum ada anggaran untuk periode ini"
           body="Bagi pemasukanmu ke tiap kategori, lalu lihat sisanya setiap kali kamu mencatat pengeluaran."
           action="Buat anggaran"
           onAction={() => setCreating(true)}

@@ -66,6 +66,7 @@ func coreProviders() fx.Option {
 		application.NewNotificationService,
 		newSuggestionService,
 		application.NewOnboardingService,
+		application.NewNextBudgetService,
 	)
 }
 
@@ -120,8 +121,8 @@ func newAccountDeletionService(users domain.UserRepository, sessions domain.Sess
 	return application.NewAccountDeletionService(users, sessions, data, jobs, audits, hasher, newPasswordLimiter(), uow, clock, ids, cfg.DeletionGrace)
 }
 
-func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, buffer *application.BufferService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService, notifications *application.NotificationService, suggestions *application.SuggestionService, onboarding *application.OnboardingService) httpapi.Services {
-	return httpapi.Services{Auth: auth, Profiles: profiles, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals, Planning: planning, Buffer: buffer, Recommendations: recommendations, Reporting: reporting, Deletion: deletion, Notifications: notifications, Suggestions: suggestions, Onboarding: onboarding}
+func newHTTPServices(auth *application.AuthService, profiles *application.UserService, accounts *application.AccountService, categories *application.CategoryService, transactions *application.TransactionService, budgets *application.BudgetService, bills *application.BillService, goals *application.GoalService, planning *application.PlanningService, buffer *application.BufferService, recommendations *application.RecommendationService, reporting *application.ReportingService, deletion *application.AccountDeletionService, notifications *application.NotificationService, suggestions *application.SuggestionService, onboarding *application.OnboardingService, nextBudget *application.NextBudgetService) httpapi.Services {
+	return httpapi.Services{Auth: auth, Profiles: profiles, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals, Planning: planning, Buffer: buffer, Recommendations: recommendations, Reporting: reporting, Deletion: deletion, Notifications: notifications, Suggestions: suggestions, Onboarding: onboarding, NextBudget: nextBudget}
 }
 
 func newProxyConfig(cfg config.Config) httpapi.ProxyConfig {

@@ -39,7 +39,7 @@ if call(200, "GET", f"/v1/accounts/{ids[0]}/balance", None, token).get("balance"
     failed = True
     print("FAIL balance after moving 1500000 to 1000000")
 call(200, "POST", f"/v1/accounts/{ids[1]}/restore", None, token)
-for p in ("/v1/me", "/v1/accounts", "/v1/bills", "/v1/goals", "/v1/dashboard", "/v1/planning/safe-to-spend"):
+for p in ("/v1/me", "/v1/accounts", "/v1/bills", "/v1/goals", "/v1/dashboard", "/v1/planning/safe-to-spend", "/v1/budgets/next"):
     call(200, "GET", p, None, token)
 # First plan: preview, save, and the status that ends the onboarding.
 answers = {"payday": 25, "next_income_on": "", "income_received": True, "income_varies": False, "income": 5000000,

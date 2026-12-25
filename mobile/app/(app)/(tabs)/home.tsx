@@ -13,6 +13,7 @@ import { useBills } from '../../../src/bills/useBills'
 import { usePayBill } from '../../../src/bills/usePayBill'
 import { budgetPeriodLabel, budgetPeriodRange } from '../../../src/budgets/budgetPeriodRange'
 import { useActiveBudget } from '../../../src/budgets/useActiveBudget'
+import { NextBudgetNote } from '../../../src/budgets/NextBudgetNote'
 import { useSafeToSpend } from '../../../src/budgets/useSafeToSpend'
 import { FigureNotices } from '../../../src/components/FigureNotices'
 import { ProgressBar } from '../../../src/components/ProgressBar'
@@ -82,6 +83,7 @@ export default function HomeScreen() {
           {data ? (
             <>
               {data.awaiting_income ? <AwaitingIncomeNote /> : null}
+              <NextBudgetNote />
               <DueBills />
               <NoBillsNote />
               <OverBudget />

@@ -55,6 +55,18 @@ func (s *Server) activateBudget(c fiber.Ctx) error {
 	}
 	return c.JSON(mapBudget(v))
 }
+func (s *Server) nextBudget(c fiber.Ctx) error {
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	next, err := s.svc.NextBudget.Propose(c, u)
+	if err != nil {
+		return err
+	}
+	return c.JSON(next)
+}
+
 func (s *Server) activeBudget(c fiber.Ctx) error {
 	u, err := s.svc.Profiles.Get(c, userID(c))
 	if err != nil {

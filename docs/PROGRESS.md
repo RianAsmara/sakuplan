@@ -27,7 +27,9 @@
 - Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the 38 known issues.
 - Open for the product owner: how Beranda treats bills between an early salary and payday; whether a December shortfall of
   someone with daily income carries into January; whether money left before payday may go to a large cost.
-- Not done yet: budgets by payday cycle (last part of the spec). Not checked on a phone.
+- BUD: new budgets run from payday to payday (`GET /v1/budgets/next`). When a budget has ended, Beranda offers the next one with
+  the last figures; bills and goals are calculated again. Existing budgets keep their dates.
+- Not checked on a phone.
 
 ## 2026-12-25 — Edit, delete and restore accounts; keyboard
 

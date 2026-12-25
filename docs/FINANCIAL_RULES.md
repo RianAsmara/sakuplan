@@ -68,6 +68,14 @@ end dates, due dates and report ranges are calendar dates, not instants.
 If the shortfall is above zero, warn with the figures and ask. The user may continue; record the override in the audit
 log. Bills count in full whether or not they are already paid, once per occurrence in the period.
 
+## Budget for the next cycle
+
+The proposal covers the present payday cycle, without days another active budget covers. Income, buffer and allocations
+are those of the last budget. Bills are the ones due in the period. Savings are what the active goals ask for: the
+commitment, or `ceil(missing at the start of the cycle / paydays through the target date)` when that is more, and never
+more than is missing. Only a user without goals gets the last budget's savings. Nothing is created without confirmation.
+Example: 25 January, school 3,000,000 on 1 July with nothing set aside, commitment 428,572: 3,000,000 / 6 = 500,000.
+
 ## Bills and categories
 
 A registered bill is reserved as a bill. Its payment does not count against its category's allocation: not in budget

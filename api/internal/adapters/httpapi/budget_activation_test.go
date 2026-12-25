@@ -49,11 +49,23 @@ func TestActivateBudgetShortfallHTTPFlow(t *testing.T) {
 	if status, body = requestStatus(t, server.App(), http.MethodPost, path, token, map[string]any{"acknowledge_shortfall": "yes"}); status != http.StatusBadRequest {
 		t.Fatalf("invalid body: status=%d body=%s", status, body)
 	}
+	// 24 July 2026 with payday 25.
+	status, body = requestStatus(t, server.App(), http.MethodGet, "/v1/budgets/next", token, nil)
+	var next struct {
+		Start string `json:"start_date"`
+		End   string `json:"end_date"`
+	}
+	if err := json.Unmarshal(body, &next); err != nil || status != http.StatusOK || next.Start != "2026-06-25" || next.End != "2026-07-24" {
+		t.Fatalf("next: status=%d body=%s", status, body)
+	}
 	if status, body = requestStatus(t, server.App(), http.MethodPost, path, token, map[string]any{"acknowledge_shortfall": true}); status != http.StatusOK {
 		t.Fatalf("acknowledged: status=%d body=%s", status, body)
 	}
 	if status, body = requestStatus(t, server.App(), http.MethodGet, "/v1/budgets/active", token, nil); status != http.StatusOK {
 		t.Fatalf("active: status=%d body=%s", status, body)
+	}
+	if status, body = requestStatus(t, server.App(), http.MethodGet, "/v1/budgets/next", token, nil); status != http.StatusConflict {
+		t.Fatalf("next while one is active: status=%d body=%s", status, body)
 	}
 	if status, body = requestStatus(t, server.App(), http.MethodPost, path, "access:someone-else", nil); status != http.StatusNotFound {
 		t.Fatalf("another user: status=%d body=%s", status, body)

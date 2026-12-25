@@ -568,6 +568,25 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Budget' }
         '404': { $ref: '#/components/responses/Error' }
+  /v1/budgets/next:
+    get:
+      tags: [Budgets]
+      operationId: proposeNextBudget
+      description: >-
+        A proposal for the present payday cycle, without storing it. It copies the
+        last budget's income, buffer and allocations, and calculates bills and
+        goals again. The period leaves out days another active budget covers.
+      responses:
+        '200':
+          description: The proposal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NextBudget' }
+        '409':
+          description: An active budget covers today.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
   /v1/budgets/{id}/allocations/{category_id}:
     parameters:
       - $ref: '#/components/parameters/ResourceID'
@@ -1175,6 +1194,29 @@ components:
         allocations:
           type: array
           items: { $ref: '#/components/schemas/BudgetAllocation' }
+    NextBudget:
+      type: object
+      required: [start_date, end_date, previous_end, expected_income, fixed_bills, savings_commitment, minimum_buffer, allocations, goals]
+      properties:
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        previous_end: { type: string, description: Last day of the copied budget; empty without one. }
+        expected_income: { $ref: '#/components/schemas/Money' }
+        fixed_bills: { $ref: '#/components/schemas/Money' }
+        savings_commitment: { $ref: '#/components/schemas/Money' }
+        minimum_buffer: { $ref: '#/components/schemas/Money' }
+        allocations:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/Money' }
+        goals:
+          type: array
+          items:
+            type: object
+            required: [name, amount, target_date]
+            properties:
+              name: { type: string }
+              amount: { $ref: '#/components/schemas/Money' }
+              target_date: { type: string, description: Empty without a date. }
     CreateBillRequest:
       type: object
       required: [name, amount, due_day, frequency, category_id, account_id]
