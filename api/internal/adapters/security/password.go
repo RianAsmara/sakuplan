@@ -23,13 +23,20 @@ func DefaultArgon2Config() Argon2Config {
 	return Argon2Config{Memory: 64 * 1024, Iterations: 3, Parallelism: 2, SaltLength: 16, KeyLength: 32}
 }
 
-type Argon2Hasher struct{ cfg Argon2Config }
+// maxParallelHashes keeps login and registration within a small server's
+// memory: each hash takes cfg.Memory (64 MB) while it runs. The rest wait.
+const maxParallelHashes = 3
+
+type Argon2Hasher struct {
+	cfg   Argon2Config
+	slots chan struct{}
+}
 
 func NewArgon2Hasher(cfg Argon2Config) *Argon2Hasher {
 	if cfg.Memory == 0 {
 		cfg = DefaultArgon2Config()
 	}
-	return &Argon2Hasher{cfg: cfg}
+	return &Argon2Hasher{cfg: cfg, slots: make(chan struct{}, maxParallelHashes)}
 }
 
 func (h *Argon2Hasher) Hash(password string) (string, error) {
@@ -40,7 +47,7 @@ func (h *Argon2Hasher) Hash(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate salt: %w", err)
 	}
-	key := argon2.IDKey([]byte(password), salt, h.cfg.Iterations, h.cfg.Memory, h.cfg.Parallelism, h.cfg.KeyLength)
+	key := h.derive([]byte(password), salt, h.cfg.Iterations, h.cfg.Memory, h.cfg.Parallelism, h.cfg.KeyLength)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, h.cfg.Memory, h.cfg.Iterations, h.cfg.Parallelism, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
@@ -66,9 +73,15 @@ func (h *Argon2Hasher) Verify(encoded, password string) error {
 	if err != nil {
 		return errors.New("invalid argon2 key")
 	}
-	actual := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, uint32(len(expected)))
+	actual := h.derive([]byte(password), salt, iterations, memory, parallelism, uint32(len(expected)))
 	if subtle.ConstantTimeCompare(actual, expected) != 1 {
 		return errors.New("password mismatch")
 	}
 	return nil
+}
+
+func (h *Argon2Hasher) derive(password, salt []byte, iterations, memory uint32, parallelism uint8, keyLength uint32) []byte {
+	h.slots <- struct{}{}
+	defer func() { <-h.slots }()
+	return argon2.IDKey(password, salt, iterations, memory, parallelism, keyLength)
 }

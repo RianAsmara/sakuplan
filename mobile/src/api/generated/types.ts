@@ -1340,7 +1340,9 @@ export interface operations {
         };
         responses: {
             201: components["responses"]["TokenPair"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     login: {

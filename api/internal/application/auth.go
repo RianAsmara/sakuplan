@@ -20,7 +20,7 @@ type AuthService struct {
 	access     ports.AccessTokenManager
 	refresh    ports.RefreshTokenManager
 	limiter    ports.AttemptLimiter // per email and address
-	addresses  ports.AttemptLimiter // per address, whatever the email
+	addresses  ports.AttemptLimiter // per address: logins with any email, and registrations
 	dummyHash  string               // verified when an email is unknown
 	uow        ports.UnitOfWork
 	clock      ports.Clock
@@ -65,11 +65,14 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (TokenPair
 	if in.AcceptedTermsVersion == "" || len(in.AcceptedTermsVersion) > 32 || in.AcceptedPrivacyVersion == "" || len(in.AcceptedPrivacyVersion) > 32 {
 		return TokenPair{}, domain.ValidationError{Fields: []domain.FieldError{{Field: "consent", Message: "accepted terms and privacy policy versions are required"}}}
 	}
+	now := s.clock.Now()
+	if !s.addresses.Take(addressKey(in.IPAddress), now) {
+		return TokenPair{}, domain.ErrRateLimited
+	}
 	hash, err := s.hasher.Hash(in.Password)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("hash password: %w", err)
 	}
-	now := s.clock.Now()
 	user := domain.User{ID: s.ids.New(), Email: in.Email, DisplayName: in.DisplayName, PasswordHash: hash, Status: domain.UserStatusActive, Role: domain.RoleUser, Currency: "IDR", Timezone: "Asia/Jakarta", Payday: 25, AcceptedTermsVersion: in.AcceptedTermsVersion, AcceptedPrivacyVersion: in.AcceptedPrivacyVersion, CreatedAt: now, UpdatedAt: now}
 	var pair TokenPair
 	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {

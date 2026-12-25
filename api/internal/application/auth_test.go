@@ -284,3 +284,28 @@ func TestRefreshRotatesSessionAndRejectsReuse(t *testing.T) {
 		t.Fatal("old session not marked rotated")
 	}
 }
+
+// Registering hashes a password and writes an account, so one address may not
+// repeat it without end. It shares the limit with login.
+func TestRegisterLimitsAnAddress(t *testing.T) {
+	clock := testkit.Clock{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}
+	svc, err := application.NewAuthService(testkit.NewUsers(), testkit.NewSessions(), &testkit.Audits{}, testkit.Hasher{}, testkit.Access{}, &testkit.Refresh{}, ratelimit.NewMemory(5, time.Minute), ratelimit.NewMemory(3, time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := func(n int, address string) error {
+		_, err := svc.Register(context.Background(), application.RegisterInput{Email: fmt.Sprintf("u%d@example.com", n), Password: "very-long-password", DisplayName: "U", AcceptedTermsVersion: "1", AcceptedPrivacyVersion: "1", IPAddress: address})
+		return err
+	}
+	for n := range 3 {
+		if err := register(n, "10.0.0.1"); err != nil {
+			t.Fatalf("registration %d: %v", n, err)
+		}
+	}
+	if err := register(3, "10.0.0.1"); !errors.Is(err, domain.ErrRateLimited) {
+		t.Errorf("fourth registration: %v, want ErrRateLimited", err)
+	}
+	if err := register(4, "10.0.0.2"); err != nil {
+		t.Errorf("another address: %v", err)
+	}
+}
