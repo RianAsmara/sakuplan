@@ -107,8 +107,26 @@ func (r *Users) GetByEmail(_ context.Context, email string) (domain.User, error)
 func (r *Users) UpdateProfile(_ context.Context, u domain.User) (domain.User, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	u.BufferReleasedOn = r.ByID[u.ID].BufferReleasedOn
 	r.ByID[u.ID] = u
 	return u, nil
+}
+func (r *Users) ReleaseBuffer(_ context.Context, id string, today, since, at time.Time) (bool, error) {
+	return r.setBuffer(id, since, at, false, &today), nil
+}
+func (r *Users) RestoreBuffer(_ context.Context, id string, since, at time.Time) (bool, error) {
+	return r.setBuffer(id, since, at, true, nil), nil
+}
+func (r *Users) setBuffer(id string, since, at time.Time, wasReleased bool, day *time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.ByID[id]
+	if released := u.BufferReleasedOn != nil && !u.BufferReleasedOn.Before(since); !ok || released != wasReleased {
+		return false
+	}
+	u.BufferReleasedOn, u.UpdatedAt = day, at
+	r.ByID[id] = u
+	return true
 }
 
 type Sessions struct {
@@ -516,6 +534,15 @@ func (r *Budgets) SetAllocation(ctx context.Context, u string, a domain.BudgetAl
 	r.ByID[b.ID] = b
 	return b, nil
 }
+func (r *Budgets) ListReserving(_ context.Context, u string, today, endedFrom time.Time) ([]domain.BudgetPeriod, error) {
+	out := []domain.BudgetPeriod{}
+	for _, b := range r.ByID {
+		if b.UserID == u && b.Status == domain.BudgetActive && !today.Before(domain.CalendarDate(b.StartDate)) && !domain.CalendarDate(b.EndDate).Before(endedFrom) {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
 func (r *Budgets) GetActive(_ context.Context, u string, at time.Time) (domain.BudgetPeriod, error) {
 	day := domain.CalendarDate(at)
 	for _, b := range r.ByID {
@@ -698,10 +725,19 @@ func (r *Goals) ContributedTotal(_ context.Context, u, g string) (domain.Money, 
 	}
 	return t, nil
 }
-func (r *Goals) SpendableByGoal(_ context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+func (r *Goals) SpendableByGoal(_ context.Context, u string, since time.Time) (map[string]domain.Money, error) {
 	out := map[string]domain.Money{}
 	for _, c := range r.live(u) {
-		if (r.Accounts == nil || r.Accounts.ByID[c.AccountID].Spendable) && !c.OccurredAt.Before(start) && c.OccurredAt.Before(end) {
+		if (r.Accounts == nil || r.Accounts.ByID[c.AccountID].Spendable) && !c.OccurredAt.Before(since) {
+			out[c.GoalID] += c.Amount
+		}
+	}
+	return out, nil
+}
+func (r *Goals) ContributedByGoal(_ context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	out := map[string]domain.Money{}
+	for _, c := range r.live(u) {
+		if !c.OccurredAt.Before(start) && c.OccurredAt.Before(end) {
 			out[c.GoalID] += c.Amount
 		}
 	}

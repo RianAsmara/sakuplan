@@ -81,14 +81,22 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, err
 }
 func scanUser(row pgx.Row) (domain.User, error) {
 	var u domain.User
-	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Status, &u.Role, &u.Currency, &u.Timezone, &u.Payday, &u.MinimumBuffer, &u.AIConsent, &u.AcceptedTermsVersion, &u.AcceptedPrivacyVersion, &u.AIConsentVersion, &u.AIConsentAt, &u.CreatedAt, &u.UpdatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Status, &u.Role, &u.Currency, &u.Timezone, &u.Payday, &u.MinimumBuffer, &u.AIConsent, &u.AcceptedTermsVersion, &u.AcceptedPrivacyVersion, &u.AIConsentVersion, &u.AIConsentAt, &u.BufferReleasedOn, &u.CreatedAt, &u.UpdatedAt)
 	return u, mapError(err)
 }
 func (s *Store) GetUserByID(ctx context.Context, id string) (domain.User, error) {
-	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,created_at,updated_at FROM users WHERE id=$1`, id))
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,created_at,updated_at FROM users WHERE id=$1`, id))
 }
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
-	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,created_at,updated_at FROM users WHERE email=$1`, email))
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,created_at,updated_at FROM users WHERE email=$1`, email))
+}
+func (s *Store) ReleaseBuffer(ctx context.Context, id string, today, since, at time.Time) (bool, error) {
+	tag, err := s.db(ctx).Exec(ctx, `UPDATE users SET buffer_released_on=$2::date,updated_at=$4 WHERE id=$1 AND (buffer_released_on IS NULL OR buffer_released_on < $3::date)`, id, today, since, at)
+	return err == nil && tag.RowsAffected() == 1, mapError(err)
+}
+func (s *Store) RestoreBuffer(ctx context.Context, id string, since, at time.Time) (bool, error) {
+	tag, err := s.db(ctx).Exec(ctx, `UPDATE users SET buffer_released_on=NULL,updated_at=$3 WHERE id=$1 AND buffer_released_on >= $2::date`, id, since, at)
+	return err == nil && tag.RowsAffected() == 1, mapError(err)
 }
 func (s *Store) UpdateUserProfile(ctx context.Context, u domain.User) (domain.User, error) {
 	_, err := s.db(ctx).Exec(ctx, `UPDATE users SET display_name=$3,currency=$4,timezone=$5,payday=$6,minimum_buffer=$7,ai_consent=$8,ai_consent_version=$9,ai_consent_at=$10,updated_at=$11 WHERE id=$1 AND email=$2`, u.ID, u.Email, u.DisplayName, u.Currency, u.Timezone, u.Payday, u.MinimumBuffer, u.AIConsent, u.AIConsentVersion, u.AIConsentAt, u.UpdatedAt)
@@ -386,21 +394,26 @@ func (s *Store) UnbilledSpentByCategory(ctx context.Context, u string, start, en
 
 // spentByCategory adds condition, a constant, to the query.
 func (s *Store) spentByCategory(ctx context.Context, condition, u string, start, end time.Time) (map[string]domain.Money, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT t.category_id::text,COALESCE(SUM(t.amount),0) FROM financial_transactions t WHERE t.user_id=$1 AND t.type='expense' AND t.reversed_by_id IS NULL AND t.occurred_at >= $2 AND t.occurred_at < $3 AND `+condition+` GROUP BY t.category_id`, u, start, end)
+	return s.sumByID(ctx, `SELECT t.category_id::text,COALESCE(SUM(t.amount),0) FROM financial_transactions t WHERE t.user_id=$1 AND t.type='expense' AND t.reversed_by_id IS NULL AND t.occurred_at >= $2 AND t.occurred_at < $3 AND `+condition+` GROUP BY t.category_id`, u, start, end)
+}
+
+// sumByID reads rows of an ID and an amount.
+func (s *Store) sumByID(ctx context.Context, query string, args ...any) (map[string]domain.Money, error) {
+	rows, err := s.db(ctx).Query(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, mapError(err)
 	}
 	defer rows.Close()
 	out := map[string]domain.Money{}
 	for rows.Next() {
-		var k string
-		var v domain.Money
-		if err = rows.Scan(&k, &v); err != nil {
-			return nil, err
+		var id string
+		var amount domain.Money
+		if err = rows.Scan(&id, &amount); err != nil {
+			return nil, mapError(err)
 		}
-		out[k] = v
+		out[id] = amount
 	}
-	return out, rows.Err()
+	return out, mapError(rows.Err())
 }
 func (s *Store) CashFlowTotals(ctx context.Context, u string, start, end time.Time) (domain.Money, domain.Money, error) {
 	var income, expenses domain.Money
@@ -533,7 +546,15 @@ func (s *Store) ReplaceBudgetAllocations(ctx context.Context, u, id string, allo
 	return s.GetBudget(ctx, u, id)
 }
 func (s *Store) ListBudgets(ctx context.Context, u string) ([]domain.BudgetPeriod, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT id FROM budget_periods WHERE user_id=$1 ORDER BY start_date DESC, created_at DESC`, u)
+	return s.listBudgets(ctx, u, `true`)
+}
+func (s *Store) ListReservingBudgets(ctx context.Context, u string, today, endedFrom time.Time) ([]domain.BudgetPeriod, error) {
+	return s.listBudgets(ctx, u, `status='active' AND start_date <= $2::date AND end_date >= $3::date`, today, endedFrom)
+}
+
+// listBudgets adds condition, a constant whose parameters start at $2.
+func (s *Store) listBudgets(ctx context.Context, u, condition string, args ...any) ([]domain.BudgetPeriod, error) {
+	rows, err := s.db(ctx).Query(ctx, `SELECT id FROM budget_periods WHERE user_id=$1 AND `+condition+` ORDER BY start_date DESC, created_at DESC`, append([]any{u}, args...)...)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -562,19 +583,23 @@ func (s *Store) ListBudgets(ctx context.Context, u string) ([]domain.BudgetPerio
 
 // Bills
 func (s *Store) CreateBill(ctx context.Context, b domain.RecurringBill) (domain.RecurringBill, error) {
-	_, err := s.db(ctx).Exec(ctx, `INSERT INTO recurring_bills(id,user_id,name,amount,due_day,frequency,category_id,account_id,reminder_days,active,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, b.ID, b.UserID, b.Name, b.Amount, b.DueDay, b.Frequency, b.CategoryID, b.AccountID, b.ReminderDays, b.Active, b.CreatedAt, b.UpdatedAt)
+	_, err := s.db(ctx).Exec(ctx, `INSERT INTO recurring_bills(id,user_id,name,amount,due_day,frequency,category_id,account_id,reminder_days,active,created_at,updated_at,first_due_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13::text,'')::date)`, b.ID, b.UserID, b.Name, b.Amount, b.DueDay, b.Frequency, b.CategoryID, b.AccountID, b.ReminderDays, b.Active, b.CreatedAt, b.UpdatedAt, nullableDate(b.FirstDueDate))
 	return b, mapError(err)
 }
 
-const billColumns = `b.id,b.user_id,b.name,b.amount,b.due_day,b.frequency,b.category_id,b.account_id,b.reminder_days,b.active,b.created_at,b.updated_at,
+const billColumns = `b.id,b.user_id,b.name,b.amount,b.due_day,b.frequency,b.category_id,b.account_id,b.reminder_days,b.active,b.created_at,b.updated_at,b.first_due_date,
 	ARRAY(SELECT o.due_date FROM bill_occurrences o WHERE o.bill_id=b.id AND o.voided_at IS NULL ORDER BY o.due_date),
 	ARRAY(SELECT p.stopped_on FROM bill_pauses p WHERE p.bill_id=b.id AND p.resumed_on IS NOT NULL ORDER BY p.id),
 	ARRAY(SELECT p.resumed_on FROM bill_pauses p WHERE p.bill_id=b.id AND p.resumed_on IS NOT NULL ORDER BY p.id)`
 
 func scanBill(row pgx.Row) (domain.RecurringBill, error) {
 	var b domain.RecurringBill
+	var firstDue *time.Time
 	var stopped, resumed []time.Time
-	err := row.Scan(&b.ID, &b.UserID, &b.Name, &b.Amount, &b.DueDay, &b.Frequency, &b.CategoryID, &b.AccountID, &b.ReminderDays, &b.Active, &b.CreatedAt, &b.UpdatedAt, &b.PaidDueDates, &stopped, &resumed)
+	err := row.Scan(&b.ID, &b.UserID, &b.Name, &b.Amount, &b.DueDay, &b.Frequency, &b.CategoryID, &b.AccountID, &b.ReminderDays, &b.Active, &b.CreatedAt, &b.UpdatedAt, &firstDue, &b.PaidDueDates, &stopped, &resumed)
+	if firstDue != nil {
+		b.FirstDueDate = *firstDue
+	}
 	for i := range stopped {
 		b.Pauses = append(b.Pauses, domain.BillPause{StoppedOn: stopped[i], ResumedOn: resumed[i]})
 	}
@@ -631,7 +656,7 @@ func (s *Store) SetBillActive(ctx context.Context, u, id string, active bool, to
 
 // Goals
 func (s *Store) CreateGoal(ctx context.Context, g domain.SavingGoal) (domain.SavingGoal, error) {
-	_, err := s.db(ctx).Exec(ctx, `INSERT INTO saving_goals(id,user_id,name,target_amount,target_date,monthly_commitment,priority,status,created_at,updated_at) VALUES($1,$2,$3,$4,NULLIF($5::text,'')::date,$6,$7,$8,$9,$10)`, g.ID, g.UserID, g.Name, g.TargetAmount, nullableDate(g.TargetDate), g.MonthlyCommitment, g.Priority, g.Status, g.CreatedAt, g.UpdatedAt)
+	_, err := s.db(ctx).Exec(ctx, `INSERT INTO saving_goals(id,user_id,name,target_amount,target_date,monthly_commitment,priority,status,created_at,updated_at,commitment_starts_on) VALUES($1,$2,$3,$4,NULLIF($5::text,'')::date,$6,$7,$8,$9,$10,$11::date)`, g.ID, g.UserID, g.Name, g.TargetAmount, nullableDate(g.TargetDate), g.MonthlyCommitment, g.Priority, g.Status, g.CreatedAt, g.UpdatedAt, g.CommitmentStartsOn)
 	return g, mapError(err)
 }
 func nullableDate(t time.Time) string {
@@ -643,17 +668,17 @@ func nullableDate(t time.Time) string {
 func scanGoal(row pgx.Row) (domain.SavingGoal, error) {
 	var g domain.SavingGoal
 	var target *time.Time
-	err := row.Scan(&g.ID, &g.UserID, &g.Name, &g.TargetAmount, &target, &g.MonthlyCommitment, &g.Priority, &g.Status, &g.CreatedAt, &g.UpdatedAt)
+	err := row.Scan(&g.ID, &g.UserID, &g.Name, &g.TargetAmount, &target, &g.MonthlyCommitment, &g.Priority, &g.Status, &g.CreatedAt, &g.UpdatedAt, &g.CommitmentStartsOn)
 	if target != nil {
 		g.TargetDate = *target
 	}
 	return g, mapError(err)
 }
 func (s *Store) GetGoal(ctx context.Context, u, id string) (domain.SavingGoal, error) {
-	return scanGoal(s.db(ctx).QueryRow(ctx, `SELECT id,user_id,name,target_amount,target_date,monthly_commitment,priority,status,created_at,updated_at FROM saving_goals WHERE id=$1 AND user_id=$2`, id, u))
+	return scanGoal(s.db(ctx).QueryRow(ctx, `SELECT id,user_id,name,target_amount,target_date,monthly_commitment,priority,status,created_at,updated_at,commitment_starts_on FROM saving_goals WHERE id=$1 AND user_id=$2`, id, u))
 }
 func (s *Store) ListGoals(ctx context.Context, u string, active bool) ([]domain.SavingGoal, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT id,user_id,name,target_amount,target_date,monthly_commitment,priority,status,created_at,updated_at FROM saving_goals WHERE user_id=$1 AND ($2=false OR status='active') ORDER BY priority DESC,created_at`, u, active)
+	rows, err := s.db(ctx).Query(ctx, `SELECT id,user_id,name,target_amount,target_date,monthly_commitment,priority,status,created_at,updated_at,commitment_starts_on FROM saving_goals WHERE user_id=$1 AND ($2=false OR status='active') ORDER BY priority DESC,created_at`, u, active)
 	if err != nil {
 		return nil, err
 	}
@@ -690,23 +715,13 @@ func (s *Store) GoalContributedTotal(ctx context.Context, u, g string) (domain.M
 	err := s.db(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(k.amount),0) FROM `+liveContributions+` WHERE k.user_id=$1 AND k.goal_id=$2`, u, g).Scan(&v)
 	return v, mapError(err)
 }
-func (s *Store) GoalSpendableByGoal(ctx context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
-	rows, err := s.db(ctx).Query(ctx, `SELECT k.goal_id::text,SUM(k.amount) FROM `+liveContributions+` JOIN financial_accounts a ON a.id=k.account_id
-		WHERE k.user_id=$1 AND a.spendable AND k.occurred_at >= $2 AND k.occurred_at < $3 GROUP BY k.goal_id`, u, start, end)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	defer rows.Close()
-	out := map[string]domain.Money{}
-	for rows.Next() {
-		var goalID string
-		var amount domain.Money
-		if err = rows.Scan(&goalID, &amount); err != nil {
-			return nil, mapError(err)
-		}
-		out[goalID] = amount
-	}
-	return out, mapError(rows.Err())
+func (s *Store) GoalSpendableByGoal(ctx context.Context, u string, since time.Time) (map[string]domain.Money, error) {
+	return s.sumByID(ctx, `SELECT k.goal_id::text,SUM(k.amount) FROM `+liveContributions+` JOIN financial_accounts a ON a.id=k.account_id
+		WHERE k.user_id=$1 AND a.spendable AND k.occurred_at >= $2 GROUP BY k.goal_id`, u, since)
+}
+func (s *Store) GoalContributedByGoal(ctx context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	return s.sumByID(ctx, `SELECT k.goal_id::text,SUM(k.amount) FROM `+liveContributions+`
+		WHERE k.user_id=$1 AND k.occurred_at >= $2 AND k.occurred_at < $3 GROUP BY k.goal_id`, u, start, end)
 }
 
 // Audit

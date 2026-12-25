@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"errors"
 	"math"
 	"slices"
 	"time"
@@ -45,17 +44,20 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
-	remainingSavings, err := s.goalCommitments(ctx, user.ID, at)
+	since := lastPayday(at, user.Payday)
+	remainingSavings, err := s.goalCommitments(ctx, user.ID, at, since)
 	if err != nil {
 		return domain.SafeToSpend{}, err
 	}
 	buffer := user.MinimumBuffer
-	budget, err := s.budgets.GetActive(ctx, user.ID, at)
-	switch {
-	case err == nil:
-		buffer = max(buffer, budget.MinimumBuffer)
-		start, end := datesIn(budget.StartDate, budget.EndDate, at.Location())
-		contributed, sumErr := s.goals.SpendableByGoal(ctx, user.ID, start, end)
+	budgets, err := s.budgets.ListReserving(ctx, user.ID, domain.CalendarDate(at), since)
+	if err != nil {
+		return domain.SafeToSpend{}, err
+	}
+	// The goals and the budgets describe the same savings, so the largest
+	// commitment counts, not all of them.
+	for _, budget := range budgets {
+		contributed, sumErr := s.goals.SpendableByGoal(ctx, user.ID, startOfDateIn(budget.StartDate, at.Location()))
 		if sumErr != nil {
 			return domain.SafeToSpend{}, sumErr
 		}
@@ -63,11 +65,12 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 		for _, amount := range contributed {
 			unmet -= amount
 		}
-		// The goals and the budget describe the same savings, so the larger
-		// commitment counts, not both.
 		remainingSavings = max(remainingSavings, unmet)
-	case !errors.Is(err, domain.ErrNotFound):
-		return domain.SafeToSpend{}, err
+		buffer = max(buffer, budget.MinimumBuffer)
+	}
+	released := user.BufferReleasedOn != nil && !domain.CalendarDate(*user.BufferReleasedOn).Before(since)
+	if released {
+		buffer = 0
 	}
 	awaiting, err := s.awaitingIncome(ctx, user, at)
 	if err != nil {
@@ -90,29 +93,31 @@ func (s *PlanningService) SafeToSpend(ctx context.Context, user domain.User, at 
 	} else if daily == 0 {
 		risk = "attention"
 	}
-	return domain.SafeToSpend{LiquidBalance: liquid, UpcomingBills: unpaidBills, RemainingSavingsCommitment: remainingSavings, MinimumBuffer: buffer, UntilPayday: until, Daily: daily, DaysRemaining: days, RiskLevel: risk, AwaitingIncome: awaiting}, nil
+	return domain.SafeToSpend{LiquidBalance: liquid, UpcomingBills: unpaidBills, RemainingSavingsCommitment: remainingSavings, MinimumBuffer: buffer, UntilPayday: until, Daily: daily, DaysRemaining: days, RiskLevel: risk, BufferReleased: released, AwaitingIncome: awaiting}, nil
 }
 
-// goalCommitments sums what is left of this month's commitment to every active
-// goal. A goal never needs more than what is missing from its target.
-func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at time.Time) (domain.Money, error) {
+// goalCommitments sums what active goals still ask for in the cycle that began
+// on the payday since. A goal never needs more than what is missing from its
+// target.
+func (s *PlanningService) goalCommitments(ctx context.Context, userID string, at, since time.Time) (domain.Money, error) {
 	goals, err := s.goals.List(ctx, userID, true)
 	if err != nil {
 		return 0, err
 	}
-	first, last := monthDates(at)
-	start, end := datesIn(first, last, at.Location())
-	thisMonth, err := s.goals.SpendableByGoal(ctx, userID, start, end)
+	thisCycle, err := s.goals.SpendableByGoal(ctx, userID, startOfDateIn(since, at.Location()))
 	if err != nil {
 		return 0, err
 	}
 	var total domain.Money
 	for _, goal := range goals {
+		if domain.CalendarDate(at).Before(domain.CalendarDate(goal.CommitmentStartsOn)) {
+			continue
+		}
 		contributed, err := s.goals.ContributedTotal(ctx, userID, goal.ID)
 		if err != nil {
 			return 0, err
 		}
-		need := min(goal.MonthlyCommitment-thisMonth[goal.ID], goal.TargetAmount-contributed)
+		need := min(goal.MonthlyCommitment-thisCycle[goal.ID], goal.TargetAmount-contributed)
 		sum, ok := addNonNegativeMoney(total, max(need, 0))
 		if !ok {
 			return 0, domain.ErrInvalidInput

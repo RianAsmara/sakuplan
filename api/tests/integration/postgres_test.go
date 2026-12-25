@@ -385,7 +385,7 @@ func TestPostgresMarkBillPaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bill, err := billService.Create(ctx, user.ID, domain.RecurringBill{
+	bill, err := billService.Create(ctx, user, domain.RecurringBill{
 		Name: "Iuran RT", Amount: 150_000, DueDay: 5, Frequency: domain.BillMonthly, CategoryID: utilities.ID, AccountID: cash.ID,
 	})
 	if err != nil {

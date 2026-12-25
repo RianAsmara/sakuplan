@@ -17,6 +17,7 @@ type moneyModel struct {
 	now      time.Time
 	payday   int
 	buffer   domain.Money
+	released string // the day the buffer was released, "" when it is not
 	accounts []modelAccount
 	moves    []modelMove
 	bills    []modelBill
@@ -51,7 +52,7 @@ type modelBill struct {
 	id      string
 	amount  domain.Money
 	dueDay  int
-	created string
+	first   string      // nothing is owed for a date before this one
 	stopped string      // the day it was stopped, "" while active
 	pauses  [][2]string // stopped and started again
 }
@@ -59,6 +60,7 @@ type modelBill struct {
 type modelGoal struct {
 	id              string
 	monthly, target domain.Money
+	starts          string // the first day it asks for its commitment
 	archived        bool
 }
 
@@ -135,7 +137,7 @@ func (m *moneyModel) owed(b modelBill, day string) bool {
 
 func (m *moneyModel) unpaid(b modelBill, through string) []string {
 	var out []string
-	for day := b.created; day <= through; day = dayAfter(day, 1) {
+	for day := b.first; day <= through; day = dayAfter(day, 1) {
 		if m.owed(b, day) {
 			out = append(out, day)
 		}
@@ -144,7 +146,7 @@ func (m *moneyModel) unpaid(b modelBill, through string) []string {
 }
 
 func (m *moneyModel) nextUnpaid(b modelBill) string {
-	for day := b.created; ; day = dayAfter(day, 1) {
+	for day := b.first; ; day = dayAfter(day, 1) {
 		if m.owed(b, day) {
 			return day
 		}
@@ -155,7 +157,7 @@ func (m *moneyModel) billsDue(first, last string) domain.Money {
 	var total domain.Money
 	for _, b := range m.bills {
 		for day := first; day <= last; day = dayAfter(day, 1) {
-			if day >= b.created && (m.isPaid(b.id, day) || b.stopped == "" && m.owed(b, day)) {
+			if day >= b.first && (m.isPaid(b.id, day) || b.stopped == "" && m.owed(b, day)) {
 				total += b.amount
 			}
 		}
@@ -203,13 +205,21 @@ func (m *moneyModel) savedSpendable(goalID string, match func(day string) bool) 
 	return total
 }
 
-// awaitingIncome walks back to the last payday and looks for income from three
-// days before it. A user who opened the first account on it or later is not asked.
-func (m *moneyModel) awaitingIncome() bool {
-	payday := m.today()
-	for !isDueDay(payday, m.payday) {
-		payday = dayAfter(payday, -1)
+// lastPayday walks back to the first day of the cycle, which may be today.
+func (m *moneyModel) lastPayday() string {
+	day := m.today()
+	for !isDueDay(day, m.payday) {
+		day = dayAfter(day, -1)
 	}
+	return day
+}
+
+func (m *moneyModel) thisCycle(day string) bool { return day >= m.lastPayday() }
+
+// awaitingIncome looks for income from three days before the last payday on. A
+// user who opened the first account on that payday or later is not asked.
+func (m *moneyModel) awaitingIncome() bool {
+	payday := m.lastPayday()
 	opened := m.today()
 	for _, a := range m.accounts {
 		opened = min(opened, m.day(a.created))
@@ -235,9 +245,12 @@ func (m *moneyModel) goalCommitment(goalID string) domain.Money {
 	return 0
 }
 
-// goalNeeds is what a goal still reserves this month.
+// goalNeeds is what a goal still reserves in this cycle.
 func (m *moneyModel) goalNeeds(g modelGoal) domain.Money {
-	need := g.monthly - m.savedSpendable(g.id, m.thisMonth)
+	if m.today() < g.starts {
+		return 0
+	}
+	need := g.monthly - m.savedSpendable(g.id, m.thisCycle)
 	if missing := g.target - m.saved(g.id, anyDay); missing < need {
 		need = missing
 	}
@@ -303,14 +316,23 @@ func (m *moneyModel) figures(rangeStart, rangeEnd string) moneyFigures {
 		safe.RemainingSavingsCommitment += m.goalNeeds(g)
 	}
 	safe.MinimumBuffer = m.buffer
-	if b := m.activeBudget(); b != nil {
-		inPeriod := func(day string) bool { return b.start <= day && day <= b.end }
-		if left := b.savings - m.savedSpendable("", inPeriod); left > safe.RemainingSavingsCommitment {
+	for _, b := range m.budgets {
+		if b.start > m.today() || b.end < m.lastPayday() {
+			continue
+		}
+		sinceStart := func(day string) bool { return day >= b.start }
+		if left := b.savings - m.savedSpendable("", sinceStart); left > safe.RemainingSavingsCommitment {
 			safe.RemainingSavingsCommitment = left
 		}
 		if b.buffer > safe.MinimumBuffer {
 			safe.MinimumBuffer = b.buffer
 		}
+	}
+	if m.released != "" && m.thisCycle(m.released) {
+		safe.MinimumBuffer, safe.BufferReleased = 0, true
+	}
+	if b := m.activeBudget(); b != nil {
+		inPeriod := func(day string) bool { return b.start <= day && day <= b.end }
 		for _, amount := range b.allocations {
 			out.BudgetTotal += amount
 		}

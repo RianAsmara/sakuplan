@@ -97,7 +97,7 @@ func TestPostgresNotificationScanAndInbox(t *testing.T) {
 	billService := application.NewBillService(s.bills, s.accounts, s.categories, s.transactions, postgres.NewAuditRepo(s.store), s.store, s.clock, s.ids)
 	var paid domain.RecurringBill
 	for _, name := range []string{"Internet", "Listrik"} {
-		bill, err := billService.Create(ctx, s.user.ID, domain.RecurringBill{Name: name, Amount: 400_000, DueDay: 24, CategoryID: billCategory, AccountID: s.cash.ID, ReminderDays: 3})
+		bill, err := billService.Create(ctx, s.user, domain.RecurringBill{Name: name, Amount: 400_000, DueDay: 24, CategoryID: billCategory, AccountID: s.cash.ID, ReminderDays: 3})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,20 +106,21 @@ func TestPostgresNotificationScanAndInbox(t *testing.T) {
 	if _, err := billService.MarkPaid(ctx, s.user.ID, application.MarkBillPaidInput{BillID: paid.ID, DueDate: time.Date(2026, 6, 24, 0, 0, 0, 0, time.UTC), IdempotencyKey: "pay-listrik-june"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.goals.Create(ctx, domain.SavingGoal{ID: s.ids.New(), UserID: s.user.ID, Name: "Laptop", TargetAmount: 1_000_000, TargetDate: time.Date(2026, 7, 2, 0, 0, 0, 0, time.UTC), Status: domain.GoalActive, CreatedAt: now.AddDate(0, 0, -10), UpdatedAt: now}); err != nil {
+	if _, err := s.goals.Create(ctx, domain.SavingGoal{ID: s.ids.New(), UserID: s.user.ID, Name: "Laptop", TargetAmount: 1_000_000, TargetDate: time.Date(2026, 7, 2, 0, 0, 0, 0, time.UTC), MonthlyCommitment: 100_000, Status: domain.GoalActive, CommitmentStartsOn: now.AddDate(0, 0, -60), CreatedAt: now.AddDate(0, 0, -60), UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	s.spend(t, transportCategory, 100_001, time.Date(2026, 6, 15, 0, 30, 0, 0, jakarta))
 	s.spend(t, foodCategory, 900_000, now)
 
 	// The balance is 4.000.000 - 400.000 paid - 100.001 - 900.000 = 2.599.999.
-	// Minus the unpaid 400.000 plus today's 900.000 is 3.099.999, or 774.999 a day.
+	// Minus the unpaid 400.000 and the 100.000 for Laptop, plus the 900.000 of today,
+	// is 2.999.999, or 749.999 a day.
 	want := map[domain.NotificationType]string{
 		domain.NotificationBillReminder:   "Tagihan Internet sebesar Rp400.000 jatuh tempo pada 24 Juni 2026.",
 		domain.NotificationBudget80:       "Pengeluaran Makanan dan Minuman sudah mencapai Rp900.000 dari alokasi Rp1.000.000.",
 		domain.NotificationBudgetExceeded: "Pengeluaran Transportasi sebesar Rp100.001 sudah melebihi alokasi Rp100.000.",
-		domain.NotificationDailySpending:  "Pengeluaran hari ini Rp900.000 melebihi batas aman harian Rp774.999.",
-		domain.NotificationGoalBehind:     "Tabungan Laptop baru terkumpul Rp0 dari rencana Rp500.000 sampai hari ini.",
+		domain.NotificationDailySpending:  "Pengeluaran hari ini Rp900.000 melebihi batas aman harian Rp749.999.",
+		domain.NotificationGoalBehind:     "Tabungan Laptop periode 25 April 2026 sampai 24 Mei 2026 terkumpul Rp0 dari komitmen Rp100.000.",
 		domain.NotificationWeeklySummary:  "Minggu lalu pemasukan kamu Rp0 dan pengeluaran kamu Rp100.001.",
 	}
 	// 51 users take two jobs. Three workers race for them.

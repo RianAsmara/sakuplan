@@ -103,7 +103,7 @@ func TestPostgresSuggestionsOnRealHistory(t *testing.T) {
 			t.Fatalf("got %+v, want food 2.400.000 only: the rent is reserved and transport no longer fits", items)
 		}
 		// Another bill of 100.001 leaves 399.999, less than the increase of 400.000.
-		water, err := paying(s).Create(ctx, s.user.ID, domain.RecurringBill{Name: "Air", Amount: 100_001, DueDay: 20, CategoryID: billCategory, AccountID: s.cash.ID})
+		water, err := paying(s).Create(ctx, s.user, domain.RecurringBill{Name: "Air", Amount: 100_001, DueDay: 20, CategoryID: billCategory, AccountID: s.cash.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +143,7 @@ func TestPostgresSuggestionsOnRealHistory(t *testing.T) {
 
 func payRent(t *testing.T, paying *application.BillService, s *inboxSetup, due time.Time) {
 	t.Helper()
-	rent, err := paying.Create(context.Background(), s.user.ID, domain.RecurringBill{Name: "Kos", Amount: 2_500_000, DueDay: due.Day(), CategoryID: billCategory, AccountID: s.cash.ID})
+	rent, err := paying.Create(context.Background(), s.user, domain.RecurringBill{Name: "Kos", Amount: 2_500_000, DueDay: due.Day(), CategoryID: billCategory, AccountID: s.cash.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

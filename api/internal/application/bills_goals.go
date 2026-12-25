@@ -23,7 +23,13 @@ type BillService struct {
 func NewBillService(repo domain.BillRepository, accounts domain.AccountRepository, categories domain.CategoryRepository, txs domain.TransactionRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *BillService {
 	return &BillService{repo: repo, accounts: accounts, categories: categories, txs: txs, audits: audits, uow: uow, clock: clock, ids: ids}
 }
-func (s *BillService) Create(ctx context.Context, userID string, b domain.RecurringBill) (domain.RecurringBill, error) {
+
+// maxFirstDueDays limits how far from today a first due date may lie.
+const maxFirstDueDays = 366
+
+// Create adds a bill. FirstDueDate is optional and must be a date the due day
+// gives.
+func (s *BillService) Create(ctx context.Context, user domain.User, b domain.RecurringBill) (domain.RecurringBill, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Frequency == "" {
 		b.Frequency = domain.BillMonthly
@@ -31,23 +37,34 @@ func (s *BillService) Create(ctx context.Context, userID string, b domain.Recurr
 	if b.Name == "" || len(b.Name) > 100 || b.Amount <= 0 || b.DueDay < 1 || b.DueDay > 31 || b.Frequency != domain.BillMonthly || b.ReminderDays < 0 || b.ReminderDays > 90 {
 		return domain.RecurringBill{}, domain.ErrInvalidInput
 	}
-	account, err := s.accounts.Get(ctx, userID, b.AccountID)
+	now, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return domain.RecurringBill{}, err
+	}
+	if !b.FirstDueDate.IsZero() {
+		first := domain.CalendarDate(b.FirstDueDate)
+		today := domain.CalendarDate(now)
+		if !first.Equal(domain.DateWithClampedDay(first.Year(), first.Month(), b.DueDay)) || first.Before(today.AddDate(0, 0, -maxFirstDueDays)) || first.After(today.AddDate(0, 0, maxFirstDueDays)) {
+			return domain.RecurringBill{}, domain.ErrInvalidInput
+		}
+		b.FirstDueDate = first
+	}
+	account, err := s.accounts.Get(ctx, user.ID, b.AccountID)
 	if err != nil {
 		return domain.RecurringBill{}, err
 	}
 	if account.ArchivedAt != nil {
 		return domain.RecurringBill{}, domain.ErrConflict
 	}
-	category, err := s.categories.Get(ctx, userID, b.CategoryID)
+	category, err := s.categories.Get(ctx, user.ID, b.CategoryID)
 	if err != nil {
 		return domain.RecurringBill{}, err
 	}
 	if category.Kind != domain.CategoryExpense || category.ArchivedAt != nil {
 		return domain.RecurringBill{}, domain.ErrInvalidInput
 	}
-	now := s.clock.Now()
 	b.ID = s.ids.New()
-	b.UserID = userID
+	b.UserID = user.ID
 	b.Active = true
 	b.CreatedAt = now
 	b.UpdatedAt = now
@@ -194,14 +211,23 @@ type GoalService struct {
 func NewGoalService(repo domain.GoalRepository, accounts domain.AccountRepository, txs domain.TransactionRepository, audits domain.AuditRepository, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator) *GoalService {
 	return &GoalService{repo: repo, accounts: accounts, txs: txs, audits: audits, uow: uow, clock: clock, ids: ids}
 }
-func (s *GoalService) Create(ctx context.Context, userID string, g domain.SavingGoal) (domain.SavingGoal, error) {
+
+// Create adds a goal. Its commitment starts today unless another day is given.
+func (s *GoalService) Create(ctx context.Context, user domain.User, g domain.SavingGoal) (domain.SavingGoal, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	if g.Name == "" || len(g.Name) > 100 || g.TargetAmount <= 0 || g.MonthlyCommitment < 0 || g.Priority < 0 {
 		return domain.SavingGoal{}, domain.ErrInvalidInput
 	}
-	now := s.clock.Now()
+	now, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return domain.SavingGoal{}, err
+	}
+	if g.CommitmentStartsOn.IsZero() {
+		g.CommitmentStartsOn = now
+	}
+	g.CommitmentStartsOn = domain.CalendarDate(g.CommitmentStartsOn)
 	g.ID = s.ids.New()
-	g.UserID = userID
+	g.UserID = user.ID
 	g.Status = domain.GoalActive
 	g.CreatedAt = now
 	g.UpdatedAt = now

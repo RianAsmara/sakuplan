@@ -140,6 +140,7 @@ type billResponse struct {
 	AccountID       string               `json:"account_id"`
 	ReminderDays    int                  `json:"reminder_days"`
 	Active          bool                 `json:"active"`
+	FirstDueDate    string               `json:"first_due_date"`
 	CreatedAt       time.Time            `json:"created_at"`
 	UpdatedAt       time.Time            `json:"updated_at"`
 	LastPaidDueDate *time.Time           `json:"last_paid_due_date,omitempty"`
@@ -152,7 +153,7 @@ func mapBill(v domain.RecurringBill, location *time.Location) billResponse {
 	if v.Active {
 		nextDue = v.NextUnpaidOccurrence(location).Format(time.DateOnly)
 	}
-	return billResponse{ID: v.ID, Name: v.Name, Amount: v.Amount, DueDay: v.DueDay, Frequency: v.Frequency, CategoryID: v.CategoryID, AccountID: v.AccountID, ReminderDays: v.ReminderDays, Active: v.Active, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, LastPaidDueDate: v.LastPaidDueDate(), NextDueDate: nextDue}
+	return billResponse{ID: v.ID, Name: v.Name, Amount: v.Amount, DueDay: v.DueDay, Frequency: v.Frequency, CategoryID: v.CategoryID, AccountID: v.AccountID, ReminderDays: v.ReminderDays, Active: v.Active, FirstDueDate: v.FirstOccurrence(location).Format(time.DateOnly), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, LastPaidDueDate: v.LastPaidDueDate(), NextDueDate: nextDue}
 }
 
 type billOccurrenceResponse struct {
@@ -212,11 +213,12 @@ type safeToSpendResponse struct {
 	Daily                      domain.Money `json:"daily"`
 	DaysRemaining              int          `json:"days_remaining"`
 	RiskLevel                  string       `json:"risk_level"`
+	BufferReleased             bool         `json:"buffer_released"`
 	AwaitingIncome             bool         `json:"awaiting_income"`
 }
 
 func mapSafeToSpend(v domain.SafeToSpend) safeToSpendResponse {
-	return safeToSpendResponse{LiquidBalance: v.LiquidBalance, UpcomingBills: v.UpcomingBills, RemainingSavingsCommitment: v.RemainingSavingsCommitment, MinimumBuffer: v.MinimumBuffer, UntilPayday: v.UntilPayday, Daily: v.Daily, DaysRemaining: v.DaysRemaining, RiskLevel: v.RiskLevel, AwaitingIncome: v.AwaitingIncome}
+	return safeToSpendResponse{LiquidBalance: v.LiquidBalance, UpcomingBills: v.UpcomingBills, RemainingSavingsCommitment: v.RemainingSavingsCommitment, MinimumBuffer: v.MinimumBuffer, UntilPayday: v.UntilPayday, Daily: v.Daily, DaysRemaining: v.DaysRemaining, RiskLevel: v.RiskLevel, BufferReleased: v.BufferReleased, AwaitingIncome: v.AwaitingIncome}
 }
 
 type recommendationResponse struct {

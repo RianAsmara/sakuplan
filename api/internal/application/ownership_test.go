@@ -40,7 +40,7 @@ func TestBillRejectsAnotherUsersAccount(t *testing.T) {
 	categories := testkit.NewCategories()
 	_, _ = categories.Create(context.Background(), domain.Category{ID: "utilities", Kind: domain.CategoryExpense, IsDefault: true})
 	svc := application.NewBillService(&testkit.Bills{}, accounts, categories, testkit.NewTransactions(accounts), &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
-	_, err := svc.Create(context.Background(), "u1", domain.RecurringBill{
+	_, err := svc.Create(context.Background(), domain.User{ID: "u1"}, domain.RecurringBill{
 		Name:       "Internet",
 		Amount:     350_000,
 		DueDay:     10,

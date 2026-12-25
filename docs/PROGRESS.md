@@ -1,5 +1,26 @@
 # Progress
 
+## 2026-12-24 — Payday cycles, stopping bills and goals, safer suggestions
+
+- STS-002: goal commitments count per payday cycle and from `commitment_starts_on`. A budget that
+  ended since the last payday keeps its unmet savings and buffer. Only contributions from spendable
+  accounts reduce a commitment. The buffer can be released until payday
+  (`/v1/planning/buffer-release`, audited). `awaiting_income` asks for a late salary.
+- BILL-001, GOAL-001: `PATCH` stops a bill or archives a goal, and undoes it, with audit events.
+  Unpaid due dates strictly between stopping and starting again are not owed; earlier ones are.
+  `first_due_date` allows a bill that is overdue or already paid for the next date.
+- BUD-005: a bill payment does not use its category's allocation, in the dashboard, `budget_vs_actual`
+  and notifications alike. It stays an expense in reports.
+- REC-004: `fixed_bills` in recommendations. Suggestions use complete months without bill payments and
+  together fit in the income after bills; applying checks that again and answers 409 when it changed.
+- AI-003: AI text with an amount that is not in the facts, a percentage, or a mention of returns or
+  investing is replaced by the template, also when it was stored earlier.
+- NOTIF-001: the `goal_behind` reminder comes after a full cycle below its commitment.
+- Migrations: `00007_bill_pauses.sql` (also translates old contribution notes) and
+  `00008_payday_cycles.sql`. Both are tested up and down on filled tables. All migrations run as a role
+  without superuser rights, and the app with only SELECT, INSERT, UPDATE and DELETE.
+- Deferred: spending from a goal (design first), onboarding.
+
 ## 2026-12-24 — Hourly reminders run in the worker
 
 - NOTIF-001..004: the worker enqueues `notification_scan` once an hour and works through

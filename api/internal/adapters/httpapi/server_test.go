@@ -88,6 +88,7 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 		Bills:           billService,
 		Goals:           goalService,
 		Planning:        planningService,
+		Buffer:          application.NewBufferService(users, audits, testkit.UOW{}, clock, ids),
 		Recommendations: recommendationService,
 		Reporting:       reportingService,
 		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),

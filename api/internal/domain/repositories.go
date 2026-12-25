@@ -9,7 +9,13 @@ type UserRepository interface {
 	Create(context.Context, User) (User, error)
 	GetByID(context.Context, string) (User, error)
 	GetByEmail(context.Context, string) (User, error)
+	// UpdateProfile leaves BufferReleasedOn as it is.
 	UpdateProfile(context.Context, User) (User, error)
+	// ReleaseBuffer sets BufferReleasedOn to today and RestoreBuffer clears it.
+	// They report false when it already was released since the given day, or was
+	// not. All are calendar dates of the user.
+	ReleaseBuffer(ctx context.Context, userID string, today, since, at time.Time) (bool, error)
+	RestoreBuffer(ctx context.Context, userID string, since, at time.Time) (bool, error)
 	// RequestDeletion returns ErrConflict unless the user is active.
 	RequestDeletion(ctx context.Context, userID string, at time.Time) error
 	// Anonymize returns ErrConflict unless the user is awaiting deletion.
@@ -70,6 +76,9 @@ type BudgetRepository interface {
 	GetForUpdate(context.Context, string, string) (BudgetPeriod, error)
 	SetAllocation(context.Context, string, BudgetAllocation, time.Time) (BudgetPeriod, error)
 	GetActive(context.Context, string, time.Time) (BudgetPeriod, error)
+	// ListReserving returns the active budgets that began by today and end on
+	// endedFrom or later. Both are calendar dates.
+	ListReserving(ctx context.Context, userID string, today, endedFrom time.Time) ([]BudgetPeriod, error)
 	Activate(context.Context, string, string, time.Time) (BudgetPeriod, error)
 	ReplaceAllocations(context.Context, string, string, []BudgetAllocation, time.Time) (BudgetPeriod, error)
 	List(context.Context, string) ([]BudgetPeriod, error)
@@ -96,13 +105,15 @@ type GoalRepository interface {
 	Update(context.Context, SavingGoal) (SavingGoal, error)
 	AddContribution(context.Context, GoalContribution) (GoalContribution, error)
 	GetContributionByTransactionID(context.Context, string, string) (GoalContribution, error)
-	// Contributions whose transaction was reversed count in neither of these.
+	// Contributions whose transaction was reversed count in none of these.
 
 	ContributedTotal(ctx context.Context, userID, goalID string) (Money, error)
 	// SpendableByGoal totals what each goal received from spendable accounts,
-	// also ones archived by now, from start up to but not including end. Goals
-	// without any are left out.
-	SpendableByGoal(ctx context.Context, userID string, start, end time.Time) (map[string]Money, error)
+	// also ones archived by now, since an instant.
+	SpendableByGoal(ctx context.Context, userID string, since time.Time) (map[string]Money, error)
+	// ContributedByGoal totals what each goal received from start up to but not
+	// including end.
+	ContributedByGoal(ctx context.Context, userID string, start, end time.Time) (map[string]Money, error)
 }
 
 type AuditRepository interface {

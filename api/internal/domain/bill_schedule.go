@@ -7,11 +7,12 @@ import (
 
 // A bill's schedule is a list of calendar dates, written as midnight UTC like
 // date columns are read back. location is the user's; it decides on which day
-// the bill was created, and nothing is owed for a date before that day.
+// the bill was created. Nothing is owed before that day, or before
+// FirstDueDate when it is set; "start" below is that one or else the creation day.
 //
 //   - monthly: the due day of every month
 //   - yearly: the first such date, then the same month every year
-//   - weekly: the creation day, then every seven days
+//   - weekly: the start day, then every seven days
 //
 // Unpaid dates while the bill was stopped are left out. The day it was stopped
 // and the day it was started again still count, so stopping and starting on one
@@ -19,7 +20,7 @@ import (
 //
 // A due day the month does not have moves to the month's last day. Weekly and
 // yearly bills cannot be created yet; they store no weekday or month, so the
-// creation day is their anchor.
+// start day is their anchor.
 
 // Occurrences lists the due dates in [from, through], paid or not.
 func (b RecurringBill) Occurrences(from, through time.Time, location *time.Location) []time.Time {
@@ -48,6 +49,14 @@ func (b RecurringBill) NextUnpaidOccurrence(location *time.Location) time.Time {
 		if !b.paid(due) {
 			return due
 		}
+	}
+	return time.Time{} // unreachable: a schedule never ends
+}
+
+// FirstOccurrence is the first due date, whether paid or not.
+func (b RecurringBill) FirstOccurrence(location *time.Location) time.Time {
+	for due := range b.calendar(time.Time{}, location) {
+		return due
 	}
 	return time.Time{} // unreachable: a schedule never ends
 }
@@ -91,10 +100,13 @@ func (b RecurringBill) schedule(from time.Time, location *time.Location) func(yi
 // about from, so the cost of a range does not depend on how far away it is.
 func (b RecurringBill) calendar(from time.Time, location *time.Location) func(yield func(time.Time) bool) {
 	return func(yield func(time.Time) bool) {
-		created := CalendarDate(b.CreatedAt.In(location))
+		start := CalendarDate(b.CreatedAt.In(location))
+		if !b.FirstDueDate.IsZero() {
+			start = CalendarDate(b.FirstDueDate)
+		}
 		if b.Frequency == BillWeekly {
-			weeks := max(0, int((from.Unix()-created.Unix())/(7*24*60*60)))
-			for due := created.AddDate(0, 0, 7*weeks); yield(due); due = due.AddDate(0, 0, 7) {
+			weeks := max(0, int((from.Unix()-start.Unix())/(7*24*60*60)))
+			for due := start.AddDate(0, 0, 7*weeks); yield(due); due = due.AddDate(0, 0, 7) {
 			}
 			return
 		}
@@ -102,14 +114,14 @@ func (b RecurringBill) calendar(from time.Time, location *time.Location) func(yi
 		if b.Frequency == BillYearly {
 			step = 12
 		}
-		month := created.Month()
-		if DateWithClampedDay(created.Year(), month, b.DueDay).Before(created) {
+		month := start.Month()
+		if DateWithClampedDay(start.Year(), month, b.DueDay).Before(start) {
 			month++
 		}
-		if ahead := time.Month((from.Year()-created.Year())*12) + from.Month() - month; ahead > 0 {
+		if ahead := time.Month((from.Year()-start.Year())*12) + from.Month() - month; ahead > 0 {
 			month += ahead / step * step
 		}
-		for yield(DateWithClampedDay(created.Year(), month, b.DueDay)) {
+		for yield(DateWithClampedDay(start.Year(), month, b.DueDay)) {
 			month += step
 		}
 	}

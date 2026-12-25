@@ -161,7 +161,7 @@ func Run(ctx context.Context, logger *slog.Logger, svc Services, clock ports.Clo
 	}
 	logger.Info("seed_budget_activated", "period", fmt.Sprintf("%s..%s", monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02")))
 
-	if _, err := svc.Bills.Create(ctx, userID, domain.RecurringBill{
+	if _, err := svc.Bills.Create(ctx, pair.User, domain.RecurringBill{
 		Name: "Listrik", Amount: 250_000, DueDay: 5, Frequency: domain.BillMonthly,
 		CategoryID: categoryTagihan, AccountID: bank.ID, ReminderDays: 3,
 	}); err != nil {
@@ -169,7 +169,7 @@ func Run(ctx context.Context, logger *slog.Logger, svc Services, clock ports.Clo
 	}
 	logger.Info("seed_bill_created", "name", "Listrik")
 
-	goal, err := svc.Goals.Create(ctx, userID, domain.SavingGoal{
+	goal, err := svc.Goals.Create(ctx, pair.User, domain.SavingGoal{
 		Name: "Dana Darurat", TargetAmount: 10_000_000, MonthlyCommitment: 500_000, Priority: 1,
 	})
 	if err != nil {

@@ -248,39 +248,39 @@ func (s *NotificationService) scanDailySpending(ctx context.Context, scan userSc
 	return s.notify(ctx, scan, domain.NotificationDailySpending, scan.today.Format(time.DateOnly), message)
 }
 
+// scanGoals looks at the payday cycle that ended last. A goal is behind when
+// less than its commitment was contributed then, from any account. The cycle in
+// which the commitment started and goals that reached their target are not
+// judged.
 func (s *NotificationService) scanGoals(ctx context.Context, scan userScan) error {
 	goals, err := s.goals.List(ctx, scan.user.ID, true)
 	if err != nil {
 		return err
 	}
+	last := lastPayday(scan.now, scan.user.Payday).AddDate(0, 0, -1)
+	first := lastPayday(last, scan.user.Payday)
+	start, end := datesIn(first, last, scan.now.Location())
+	saved, err := s.goals.ContributedByGoal(ctx, scan.user.ID, start, end)
+	if err != nil {
+		return err
+	}
 	for _, goal := range goals {
-		if goal.TargetDate.IsZero() {
+		if saved[goal.ID] >= goal.MonthlyCommitment || !domain.CalendarDate(goal.CommitmentStartsOn).Before(first) {
 			continue
 		}
-		contributed, err := s.goals.ContributedTotal(ctx, scan.user.ID, goal.ID)
+		total, err := s.goals.ContributedTotal(ctx, scan.user.ID, goal.ID)
 		if err != nil {
 			return err
 		}
-		planned := plannedContribution(goal, domain.CalendarDate(goal.CreatedAt.In(scan.now.Location())), scan.today)
-		if contributed >= planned {
+		if total >= goal.TargetAmount {
 			continue
 		}
-		message := fmt.Sprintf("Tabungan %s baru terkumpul %s dari rencana %s sampai hari ini.", goal.Name, formatRupiah(contributed), formatRupiah(planned))
-		if err := s.notify(ctx, scan, domain.NotificationGoalBehind, goal.ID+":"+scan.today.Format("2006-01"), message); err != nil {
+		message := fmt.Sprintf("Tabungan %s periode %s sampai %s terkumpul %s dari komitmen %s.", goal.Name, formatIndonesianDate(first), formatIndonesianDate(last), formatRupiah(saved[goal.ID]), formatRupiah(goal.MonthlyCommitment))
+		if err := s.notify(ctx, scan, domain.NotificationGoalBehind, goal.ID+":"+first.Format(time.DateOnly), message); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// plannedContribution is target * days elapsed / days planned, rounded down.
-func plannedContribution(goal domain.SavingGoal, created, today time.Time) domain.Money {
-	target := domain.CalendarDate(goal.TargetDate)
-	if !today.Before(target) {
-		return goal.TargetAmount
-	}
-	day := 24 * time.Hour
-	return proportionalMoney(goal.TargetAmount, int64(today.Sub(created)/day), int64(target.Sub(created)/day))
 }
 
 func (s *NotificationService) scanWeek(ctx context.Context, scan userScan) error {

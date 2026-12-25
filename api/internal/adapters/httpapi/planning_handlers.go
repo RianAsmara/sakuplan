@@ -92,6 +92,7 @@ type createBillRequest struct {
 	CategoryID   string               `json:"category_id"`
 	AccountID    string               `json:"account_id"`
 	ReminderDays int                  `json:"reminder_days"`
+	FirstDueDate *string              `json:"first_due_date"`
 }
 
 func (s *Server) userLocation(c fiber.Ctx) (*time.Location, error) {
@@ -107,11 +108,22 @@ func (s *Server) createBill(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	location, err := s.userLocation(c)
+	var firstDue time.Time
+	if req.FirstDueDate != nil {
+		var err error
+		if firstDue, err = time.Parse(time.DateOnly, *req.FirstDueDate); err != nil {
+			return domain.ErrInvalidInput
+		}
+	}
+	u, err := s.svc.Profiles.Get(c, userID(c))
 	if err != nil {
 		return err
 	}
-	v, err := s.svc.Bills.Create(c, userID(c), domain.RecurringBill{Name: req.Name, Amount: req.Amount, DueDay: req.DueDay, Frequency: req.Frequency, CategoryID: req.CategoryID, AccountID: req.AccountID, ReminderDays: req.ReminderDays})
+	location, err := time.LoadLocation(u.Timezone)
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Bills.Create(c, u, domain.RecurringBill{Name: req.Name, Amount: req.Amount, DueDay: req.DueDay, Frequency: req.Frequency, CategoryID: req.CategoryID, AccountID: req.AccountID, ReminderDays: req.ReminderDays, FirstDueDate: firstDue})
 	if err != nil {
 		return err
 	}
@@ -190,7 +202,11 @@ func (s *Server) createGoal(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	v, err := s.svc.Goals.Create(c, userID(c), domain.SavingGoal{Name: req.Name, TargetAmount: req.TargetAmount, TargetDate: req.TargetDate, MonthlyCommitment: req.MonthlyCommitment, Priority: req.Priority})
+	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Goals.Create(c, u, domain.SavingGoal{Name: req.Name, TargetAmount: req.TargetAmount, TargetDate: req.TargetDate, MonthlyCommitment: req.MonthlyCommitment, Priority: req.Priority})
 	if err != nil {
 		return err
 	}
@@ -244,6 +260,21 @@ func (s *Server) contributeGoal(c fiber.Ctx) error {
 
 func (s *Server) safeToSpend(c fiber.Ctx) error {
 	u, err := s.svc.Profiles.Get(c, userID(c))
+	if err != nil {
+		return err
+	}
+	v, err := s.svc.Planning.SafeToSpend(c, u, time.Time{})
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapSafeToSpend(v))
+}
+
+func (s *Server) releaseBuffer(c fiber.Ctx) error { return s.setBufferReleased(c, true) }
+func (s *Server) restoreBuffer(c fiber.Ctx) error { return s.setBufferReleased(c, false) }
+
+func (s *Server) setBufferReleased(c fiber.Ctx, released bool) error {
+	u, err := s.svc.Buffer.SetReleased(c, userID(c), released)
 	if err != nil {
 		return err
 	}

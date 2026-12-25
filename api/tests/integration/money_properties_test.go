@@ -19,9 +19,12 @@ import (
 )
 
 const (
-	randomHistories = 36
+	randomHistories = 60
 	stepsPerHistory = 30
 )
+
+// timePasses is a step in which only the clock moves, within one cycle.
+const timePasses = "time passing before payday"
 
 // household drives the real services and the model side by side. Zones cover
 // both ends of the calendar, a clock change, and one that skips midnight.
@@ -46,6 +49,8 @@ func newHousehold(t *testing.T, store *postgres.Store, seed uint64) *household {
 	h := &household{rng: rng}
 	h.moneyWorld = newMoneyWorld(t, store, start.Add(time.Duration(rng.IntN(14*24*60))*time.Minute))
 	h.user.Timezone, h.user.Payday, h.user.MinimumBuffer = zone.String(), 1+rng.IntN(31), domain.Money(rng.IntN(3)*123_457)
+	h.user, err = h.users.UpdateProfile(h.ctx, h.user)
+	h.must(err)
 	h.model = &moneyModel{zone: zone, now: h.now, payday: h.user.Payday, buffer: h.user.MinimumBuffer}
 	h.model.accounts = []modelAccount{{id: h.cash.ID, created: h.now, opening: openingBalance, liquid: true}}
 	h.addAccount(true)
@@ -229,23 +234,40 @@ func (h *household) allLiquid(move modelMove) bool {
 // as it was.
 func (h *household) step() (untilPaydayUnchangedBy string) {
 	h.t.Helper()
-	switch h.rng.IntN(16) {
+	switch h.rng.IntN(17) {
 	case 0, 1:
+		payday := h.model.lastPayday()
 		h.now = h.now.Add(time.Duration(1+h.rng.IntN(4*24*60)) * time.Minute)
 		h.clock.now, h.model.now = h.now, h.now
 		h.logf("time passes")
+		if h.model.lastPayday() == payday {
+			return timePasses
+		}
 	case 2:
 		bill := domain.RecurringBill{Name: "Tagihan", Amount: h.amount(), DueDay: 1 + h.rng.IntN(31), Frequency: domain.BillMonthly, CategoryID: utilitiesCategory, AccountID: h.cash.ID}
-		h.logf("add a bill of %d due on the %d", bill.Amount, bill.DueDay)
-		created, err := h.paying.Create(h.ctx, h.user.ID, bill)
+		first := h.model.today()
+		if h.rng.IntN(2) == 0 {
+			first = dayAfter(first, h.rng.IntN(100)-60)
+			for !isDueDay(first, bill.DueDay) {
+				first = dayAfter(first, 1)
+			}
+			bill.FirstDueDate = parseDay(first)
+		}
+		h.logf("add a bill of %d due on the %d, first %s", bill.Amount, bill.DueDay, first)
+		created, err := h.paying.Create(h.ctx, h.user, bill)
 		h.must(err)
-		h.model.bills = append(h.model.bills, modelBill{id: created.ID, amount: bill.Amount, dueDay: bill.DueDay, created: h.model.today()})
+		h.model.bills = append(h.model.bills, modelBill{id: created.ID, amount: bill.Amount, dueDay: bill.DueDay, first: first})
 	case 3:
 		goal := domain.SavingGoal{Name: h.ids.New(), MonthlyCommitment: h.amount(), TargetAmount: h.amount() * domain.Money(1+h.rng.IntN(4))}
-		h.logf("add a goal of %d, %d a month", goal.TargetAmount, goal.MonthlyCommitment)
-		created, err := h.saving.Create(h.ctx, h.user.ID, goal)
+		starts := h.model.today()
+		if h.rng.IntN(3) == 0 {
+			starts = dayAfter(starts, h.rng.IntN(20))
+			goal.CommitmentStartsOn = parseDay(starts)
+		}
+		h.logf("add a goal of %d, %d a cycle from %s", goal.TargetAmount, goal.MonthlyCommitment, starts)
+		created, err := h.saving.Create(h.ctx, h.user, goal)
 		h.must(err)
-		h.model.goals = append(h.model.goals, modelGoal{id: created.ID, monthly: goal.MonthlyCommitment, target: goal.TargetAmount})
+		h.model.goals = append(h.model.goals, modelGoal{id: created.ID, monthly: goal.MonthlyCommitment, target: goal.TargetAmount, starts: starts})
 	case 4:
 		h.newBudget()
 	case 5:
@@ -313,6 +335,17 @@ func (h *household) step() (untilPaydayUnchangedBy string) {
 			}
 			_, err := h.saving.SetStatus(h.ctx, h.user.ID, goal.id, status)
 			h.must(err)
+		}
+	case 14:
+		released := h.rng.IntN(3) > 0
+		h.logf("buffer released: %t", released)
+		user, err := h.releasing.SetReleased(h.ctx, h.user.ID, released)
+		h.must(err)
+		h.user = user
+		if !released {
+			h.model.released = ""
+		} else if h.model.released == "" || !h.model.thisCycle(h.model.released) {
+			h.model.released = h.model.today()
 		}
 	default:
 		r := h.transaction()
@@ -460,7 +493,8 @@ func TestPostgresMoneyFiguresMatchAnIndependentCalculation(t *testing.T) {
 						mu.Lock()
 						invariants[unchangedBy]++
 						mu.Unlock()
-						if figures.Safe.UntilPayday != before {
+						// A budget or a goal that begins may reserve more, never less.
+						if after := figures.Safe.UntilPayday; after > before || after != before && unchangedBy != timePasses {
 							t.Fatalf("%s changed until_payday from %d to %d\n%s", unchangedBy, before, figures.Safe.UntilPayday, h.history())
 						}
 					}
@@ -490,7 +524,7 @@ func TestPostgresMoneyFiguresMatchAnIndependentCalculation(t *testing.T) {
 	})
 	// A rule that never came up was not tested.
 	t.Logf("until_payday stayed the same: %v", invariants)
-	for _, name := range []string{"paying a reserved bill", "contributing within the commitment", "contributing from savings, far from the target", "a transfer between liquid accounts"} {
+	for _, name := range []string{"paying a reserved bill", "contributing within the commitment", "contributing from savings, far from the target", "a transfer between liquid accounts", timePasses} {
 		if invariants[name] < 10 {
 			t.Errorf("%s came up only %d times", name, invariants[name])
 		}

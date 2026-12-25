@@ -19,6 +19,12 @@ func (r *UserRepo) GetByID(c context.Context, id string) (domain.User, error) {
 func (r *UserRepo) GetByEmail(c context.Context, e string) (domain.User, error) {
 	return r.s.GetUserByEmail(c, e)
 }
+func (r *UserRepo) ReleaseBuffer(c context.Context, id string, today, since, at time.Time) (bool, error) {
+	return r.s.ReleaseBuffer(c, id, today, since, at)
+}
+func (r *UserRepo) RestoreBuffer(c context.Context, id string, since, at time.Time) (bool, error) {
+	return r.s.RestoreBuffer(c, id, since, at)
+}
 func (r *UserRepo) UpdateProfile(c context.Context, v domain.User) (domain.User, error) {
 	return r.s.UpdateUserProfile(c, v)
 }
@@ -148,6 +154,9 @@ func (r *BudgetRepo) GetForUpdate(c context.Context, u, id string) (domain.Budge
 func (r *BudgetRepo) SetAllocation(c context.Context, u string, a domain.BudgetAllocation, t time.Time) (domain.BudgetPeriod, error) {
 	return r.s.SetBudgetAllocation(c, u, a, t)
 }
+func (r *BudgetRepo) ListReserving(c context.Context, u string, today, endedFrom time.Time) ([]domain.BudgetPeriod, error) {
+	return r.s.ListReservingBudgets(c, u, today, endedFrom)
+}
 func (r *BudgetRepo) GetActive(c context.Context, u string, t time.Time) (domain.BudgetPeriod, error) {
 	return r.s.GetActiveBudget(c, u, t)
 }
@@ -207,8 +216,11 @@ func (r *GoalRepo) GetContributionByTransactionID(c context.Context, u, id strin
 func (r *GoalRepo) ContributedTotal(c context.Context, u, id string) (domain.Money, error) {
 	return r.s.GoalContributedTotal(c, u, id)
 }
-func (r *GoalRepo) SpendableByGoal(c context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
-	return r.s.GoalSpendableByGoal(c, u, start, end)
+func (r *GoalRepo) SpendableByGoal(c context.Context, u string, since time.Time) (map[string]domain.Money, error) {
+	return r.s.GoalSpendableByGoal(c, u, since)
+}
+func (r *GoalRepo) ContributedByGoal(c context.Context, u string, start, end time.Time) (map[string]domain.Money, error) {
+	return r.s.GoalContributedByGoal(c, u, start, end)
 }
 
 type AuditRepo struct{ s *Store }

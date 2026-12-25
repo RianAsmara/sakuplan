@@ -226,39 +226,49 @@ func (f *notificationFixture) addPaidBill(at time.Time) {
 }
 
 func TestScanGoalBehind(t *testing.T) {
-	// 100 days for 1.000.000: 10.000 a day.
-	created := time.Date(2026, 7, 1, 0, 30, 0, 0, jakarta)
+	// Payday 25. On 25 August the cycle of 25 July through 24 August is over.
+	goal := func(commitment domain.Money, starts time.Time) domain.SavingGoal {
+		return domain.SavingGoal{ID: "g", UserID: "u1", Name: "Laptop", TargetAmount: 1_000_000, MonthlyCommitment: commitment, CommitmentStartsOn: starts, Status: domain.GoalActive}
+	}
+	july24, july25 := time.Date(2026, 7, 24, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
+	saved := func(amount domain.Money, at time.Time) domain.GoalContribution {
+		return domain.GoalContribution{GoalID: "g", UserID: "u1", AccountID: "cash", Amount: amount, OccurredAt: at}
+	}
+	payday := time.Date(2026, 8, 25, 0, 0, 0, 0, jakarta)
+	const behind = "Tabungan Laptop periode 25 Juli 2026 sampai 24 Agustus 2026 terkumpul Rp99.999 dari komitmen Rp100.000."
 	cases := []struct {
-		name        string
-		at          time.Time
-		target      time.Time
-		contributed domain.Money
-		want        []string
+		name          string
+		goal          domain.SavingGoal
+		at            time.Time
+		contributions []domain.GoalContribution
+		want          []string
 	}{
-		{"on plan", created.AddDate(0, 0, 10), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 100_000, nil},
-		{"behind", created.AddDate(0, 0, 10), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 99_999, []string{"Tabungan Laptop baru terkumpul Rp99.999 dari rencana Rp100.000 sampai hari ini."}},
-		{"creation day", created, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 0, nil},
-		{"past the target date", time.Date(2027, 1, 1, 9, 0, 0, 0, jakarta), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), 999_999, []string{"Tabungan Laptop baru terkumpul Rp999.999 dari rencana Rp1.000.000 sampai hari ini."}},
-		{"no target date", created.AddDate(0, 0, 10), time.Time{}, 0, nil},
+		{"the cycle is not over", goal(100_000, july24), payday.Add(-time.Hour), nil, nil},
+		{"a full cycle below the commitment", goal(100_000, july24), payday, []domain.GoalContribution{saved(99_999, payday.Add(-time.Second))}, []string{behind}},
+		{"the commitment met", goal(100_000, july24), payday, []domain.GoalContribution{saved(99_999, time.Date(2026, 7, 25, 0, 0, 0, 0, jakarta)), saved(1, payday.Add(-time.Second))}, nil},
+		{"other cycles do not make up for it", goal(100_000, july24), payday, []domain.GoalContribution{saved(99_999, wib(2026, 8, 5)), saved(500_000, time.Date(2026, 7, 24, 23, 59, 59, 0, jakarta)), saved(100_000, payday)}, []string{behind}},
+		{"the commitment started in the cycle", goal(100_000, july25), payday, nil, nil},
+		{"no commitment", goal(0, july24), payday, nil, nil},
+		{"the target is reached", goal(100_000, july24), payday, []domain.GoalContribution{saved(1_000_000, wib(2026, 7, 1))}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newNotificationFixture(t)
-			f.goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u1", Name: "Laptop", TargetAmount: 1_000_000, TargetDate: tc.target, Status: domain.GoalActive, CreatedAt: created}
-			f.goals.Contributions = []domain.GoalContribution{{GoalID: "g", UserID: "u1", Amount: tc.contributed}}
+			f.goals.Items["g"], f.goals.Contributions = tc.goal, tc.contributions
 			f.scan(t, tc.at)
-			f.scan(t, tc.at.Add(time.Hour))
+			f.scan(t, tc.at.Add(time.Minute))
 			wantMessages(t, f.messages(domain.NotificationGoalBehind), tc.want...)
 		})
 	}
 
-	t.Run("repeats next month", func(t *testing.T) {
+	t.Run("once for every cycle", func(t *testing.T) {
 		f := newNotificationFixture(t)
-		f.goals.Items["g"] = domain.SavingGoal{ID: "g", UserID: "u1", Name: "Laptop", TargetAmount: 1_000_000, TargetDate: time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), Status: domain.GoalActive, CreatedAt: created}
-		f.scan(t, time.Date(2026, 7, 31, 9, 0, 0, 0, jakarta))
-		f.scan(t, time.Date(2026, 8, 1, 9, 0, 0, 0, jakarta))
+		f.goals.Items["g"] = goal(100_000, july24)
+		for _, at := range []time.Time{payday, payday.AddDate(0, 0, 20), payday.AddDate(0, 1, 0)} {
+			f.scan(t, at)
+		}
 		if got := f.messages(domain.NotificationGoalBehind); len(got) != 2 {
-			t.Fatalf("expected one notification per month, got %q", got)
+			t.Fatalf("got %q, want one for each of two cycles", got)
 		}
 	})
 }

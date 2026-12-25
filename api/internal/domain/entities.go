@@ -33,7 +33,10 @@ type User struct {
 	Timezone      string
 	Payday        int
 	MinimumBuffer Money
-	AIConsent     bool
+	// BufferReleasedOn is the calendar date the buffer was released, or nil. The
+	// release ends with the next payday after it.
+	BufferReleasedOn *time.Time
+	AIConsent        bool
 
 	AcceptedTermsVersion   string
 	AcceptedPrivacyVersion string
@@ -212,6 +215,8 @@ type RecurringBill struct {
 	UpdatedAt    time.Time
 	// PaidDueDates holds the due dates paid and not reversed, oldest first.
 	PaidDueDates []time.Time
+	// FirstDueDate is zero when the first due date follows from CreatedAt.
+	FirstDueDate time.Time
 	// Pauses holds the finished periods in which the bill was stopped.
 	Pauses []BillPause
 }
@@ -256,16 +261,19 @@ const (
 )
 
 type SavingGoal struct {
-	ID                string
-	UserID            string
-	Name              string
-	TargetAmount      Money
-	TargetDate        time.Time
-	MonthlyCommitment Money
-	Priority          int
-	Status            GoalStatus
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID           string
+	UserID       string
+	Name         string
+	TargetAmount Money
+	TargetDate   time.Time
+	// MonthlyCommitment is what the goal asks for every payday cycle, from the
+	// calendar date CommitmentStartsOn on.
+	MonthlyCommitment  Money
+	CommitmentStartsOn time.Time
+	Priority           int
+	Status             GoalStatus
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type GoalContribution struct {
@@ -319,6 +327,7 @@ type SafeToSpend struct {
 	Daily                      Money
 	DaysRemaining              int
 	RiskLevel                  string
+	BufferReleased             bool
 	// AwaitingIncome tells that no income came in around or since the last payday.
 	AwaitingIncome bool
 }

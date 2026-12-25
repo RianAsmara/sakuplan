@@ -33,6 +33,7 @@ type moneyWorld struct {
 	user      domain.User
 	cash      domain.FinancialAccount
 	ids       system.IDGenerator
+	users     domain.UserRepository
 	accounts  domain.AccountRepository
 	budgets   domain.BudgetRepository
 	bills     domain.BillRepository
@@ -42,6 +43,7 @@ type moneyWorld struct {
 	saving    *application.GoalService
 	budgeting *application.BudgetService
 	planning  *application.PlanningService
+	releasing *application.BufferService
 	reporting *application.ReportingService
 }
 
@@ -63,12 +65,13 @@ func newMoneyWorld(t *testing.T, store *postgres.Store, now time.Time) *moneyWor
 	planning := application.NewPlanningService(accounts, budgets, bills, goals, txRepo, clock)
 	return &moneyWorld{
 		t: t, ctx: ctx, jakarta: now.Location(), now: now, clock: clock, user: user, cash: cash, ids: ids,
-		accounts: accounts, budgets: budgets, bills: bills, goals: goals,
+		users: users, accounts: accounts, budgets: budgets, bills: bills, goals: goals,
 		txs:       application.NewTransactionService(txRepo, accounts, categories, store, clock, ids),
 		paying:    application.NewBillService(bills, accounts, categories, txRepo, postgres.NewAuditRepo(store), store, clock, ids),
 		saving:    application.NewGoalService(goals, accounts, txRepo, postgres.NewAuditRepo(store), store, clock, ids),
 		budgeting: application.NewBudgetService(budgets, categories, bills, postgres.NewAuditRepo(store), store, clock, ids),
 		planning:  planning,
+		releasing: application.NewBufferService(users, postgres.NewAuditRepo(store), store, clock, ids),
 		reporting: application.NewReportingService(accounts, budgets, bills, goals, categories, txRepo, planning, clock),
 	}
 }
@@ -84,7 +87,7 @@ func (w *moneyWorld) bill(amount domain.Money, dueDay int, created time.Time) do
 
 func (w *moneyWorld) goal(monthly domain.Money) domain.SavingGoal {
 	w.t.Helper()
-	g, err := w.goals.Create(w.ctx, domain.SavingGoal{ID: w.ids.New(), UserID: w.user.ID, Name: "Darurat", TargetAmount: 10_000_000, MonthlyCommitment: monthly, Status: domain.GoalActive, CreatedAt: w.now, UpdatedAt: w.now})
+	g, err := w.goals.Create(w.ctx, domain.SavingGoal{ID: w.ids.New(), UserID: w.user.ID, Name: "Darurat", TargetAmount: 10_000_000, MonthlyCommitment: monthly, Status: domain.GoalActive, CommitmentStartsOn: w.now, CreatedAt: w.now, UpdatedAt: w.now})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -537,6 +540,77 @@ func TestPostgresMoneyRules(t *testing.T) {
 		w.income(1_000)
 		awaiting(time.Date(2026, 8, 25, 0, 0, 1, 0, jakarta), false)
 		awaiting(time.Date(2026, 9, 25, 0, 0, 0, 0, jakarta), true)
+	})
+	t.Run("commitments, budgets and the buffer last a payday cycle (STS-002)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now) // 5 August, payday 25
+		at := func(m time.Month, d int, want domain.Money) domain.SafeToSpend {
+			t.Helper()
+			w.now = time.Date(2026, m, d, 0, 0, 0, 0, jakarta)
+			w.clock.now = w.now
+			return w.wantUntilPayday(want)
+		}
+		goal := w.goal(300_000)
+		b := domain.BudgetPeriod{ID: w.ids.New(), UserID: w.user.ID, StartDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC), ExpectedIncome: 1, SavingsCommitment: 500_000, MinimumBuffer: 50_000, Status: domain.BudgetActive, Source: domain.BudgetManual, CreatedAt: now, UpdatedAt: now}
+		if _, budgetErr := w.budgets.Create(w.ctx, b); budgetErr != nil {
+			t.Fatal(budgetErr)
+		}
+		w.wantUntilPayday(450_000) // 1.000.000 - max(300.000, 500.000) - 50.000
+		at(8, 31, 450_000)
+		at(9, 1, 450_000) // the budget is over, its commitment and buffer are not
+		w.contribute(goal.ID, 100_000, w.now)
+		w.wantUntilPayday(450_000)
+		if user, setErr := w.releasing.SetReleased(w.ctx, w.user.ID, true); setErr != nil {
+			t.Fatal(setErr)
+		} else {
+			w.user = user
+		}
+		if got := at(9, 24, 500_000); !got.BufferReleased || got.MinimumBuffer != 0 {
+			t.Errorf("released: got %+v", got)
+		}
+		at(9, 25, 600_000) // 900.000 - 300.000 for the new cycle; the budget is gone
+		b.ID, b.StartDate, b.EndDate = w.ids.New(), time.Date(2026, 9, 25, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+		if _, budgetErr := w.budgets.Create(w.ctx, b); budgetErr != nil {
+			t.Fatal(budgetErr)
+		}
+		if got := w.wantUntilPayday(350_000); got.BufferReleased { // 900.000 - 500.000 - 50.000
+			t.Error("payday ends the release")
+		}
+	})
+	t.Run("a budget that ends on payday counts for the cycle that begins then", func(t *testing.T) {
+		w := newMoneyWorld(t, store, time.Date(2026, 8, 26, 9, 0, 0, 0, jakarta))
+		b := domain.BudgetPeriod{ID: w.ids.New(), UserID: w.user.ID, StartDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 8, 25, 0, 0, 0, 0, time.UTC), ExpectedIncome: 1, SavingsCommitment: 100_000, Status: domain.BudgetActive, Source: domain.BudgetManual, CreatedAt: now, UpdatedAt: now}
+		if _, budgetErr := w.budgets.Create(w.ctx, b); budgetErr != nil {
+			t.Fatal(budgetErr)
+		}
+		w.wantUntilPayday(900_000)
+	})
+	t.Run("releasing or restoring the buffer twice is one event", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		for _, released := range []bool{true, true, false, false} {
+			if _, setErr := w.releasing.SetReleased(w.ctx, w.user.ID, released); setErr != nil {
+				t.Fatal(setErr)
+			}
+		}
+		var events int
+		if scanErr := pool.QueryRow(w.ctx, `SELECT count(*) FROM audit_logs WHERE actor_id=$1 AND action LIKE 'buffer.%'`, w.user.ID).Scan(&events); scanErr != nil || events != 2 {
+			t.Errorf("audit: got %d events, %v, want 2", events, scanErr)
+		}
+	})
+	t.Run("a bill can be overdue when it is added (BILL-001)", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		overdue, addErr := w.paying.Create(w.ctx, w.user, domain.RecurringBill{Name: "Kos", Amount: 100_000, DueDay: 10, CategoryID: utilitiesCategory, AccountID: w.cash.ID, FirstDueDate: time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)})
+		if addErr != nil {
+			t.Fatal(addErr)
+		}
+		w.wantUntilPayday(700_000) // 10 June, July and August
+		if _, payErr := w.paying.MarkPaid(w.ctx, w.user.ID, application.MarkBillPaidInput{BillID: overdue.ID, DueDate: time.Date(2026, 6, 10, 0, 0, 0, 0, jakarta), IdempotencyKey: "pay-overdue", Timezone: w.user.Timezone}); payErr != nil {
+			t.Fatal(payErr)
+		}
+		w.wantUntilPayday(700_000)
+		if _, addErr = w.paying.Create(w.ctx, w.user, domain.RecurringBill{Name: "Internet", Amount: 50_000, DueDay: 20, CategoryID: utilitiesCategory, AccountID: w.cash.ID, FirstDueDate: time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC)}); addErr != nil {
+			t.Fatal(addErr)
+		}
+		w.wantUntilPayday(700_000) // 20 August was paid before the app was used
 	})
 	t.Run("a report with only a start date runs to the end of the month", func(t *testing.T) {
 		w := newMoneyWorld(t, store, now)

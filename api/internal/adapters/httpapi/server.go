@@ -31,6 +31,7 @@ type Services struct {
 	Bills           *application.BillService
 	Goals           *application.GoalService
 	Planning        *application.PlanningService
+	Buffer          *application.BufferService
 	Recommendations *application.RecommendationService
 	Reporting       *application.ReportingService
 	Deletion        *application.AccountDeletionService
@@ -127,6 +128,8 @@ func (s *Server) routes() {
 	secured.Post("/goals/:id/contributions", s.contributeGoal)
 
 	secured.Get("/planning/safe-to-spend", s.safeToSpend)
+	secured.Post("/planning/buffer-release", s.releaseBuffer)
+	secured.Delete("/planning/buffer-release", s.restoreBuffer)
 	secured.Post("/planning/recommendations", s.recommendBudget)
 	secured.Get("/planning/suggestions", s.listSuggestions)
 	secured.Post("/planning/suggestions/:id/apply", s.applySuggestion)

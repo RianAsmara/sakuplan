@@ -145,3 +145,32 @@ func TestDueDatesWhileABillWasStoppedAreNotOwed(t *testing.T) {
 		t.Errorf("stopped: got %d committed dates, want only the paid one", got)
 	}
 }
+
+func TestFirstDueDate(t *testing.T) {
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	cases := []struct {
+		name   string
+		dueDay int
+		first  time.Time
+		paid   []time.Time
+		want   string
+	}{
+		{"from the day it was added", 10, time.Time{}, nil, "2026-08-10 2026-09-10"},
+		{"overdue", 10, day(6, 10), nil, "2026-06-10 2026-07-10 2026-08-10 2026-09-10"},
+		{"overdue, one of them paid", 10, day(6, 10), []time.Time{day(6, 10)}, "2026-07-10 2026-08-10 2026-09-10"},
+		{"the next one is paid already", 10, day(9, 10), nil, "2026-09-10"},
+		{"moved to the end of a short month", 31, day(6, 30), nil, "2026-06-30 2026-07-31 2026-08-31"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			bill := RecurringBill{Active: true, DueDay: tt.dueDay, CreatedAt: day(8, 5), FirstDueDate: tt.first, PaidDueDates: tt.paid}
+			var got []string
+			for _, d := range bill.UnpaidOccurrences(day(9, 25), time.UTC) {
+				got = append(got, d.Format(time.DateOnly))
+			}
+			if joined := strings.Join(got, " "); joined != tt.want {
+				t.Errorf("got %s, want %s", joined, tt.want)
+			}
+		})
+	}
+}

@@ -61,3 +61,38 @@ func TestMarkBillPaidRejectsDuplicatePeriodUnderNewKey(t *testing.T) {
 		t.Fatalf("expected conflict paying the same period twice under a different key, got %v", err)
 	}
 }
+
+func TestFirstDueDateIsChecked(t *testing.T) {
+	ctx, user := context.Background(), domain.User{ID: "u1", Timezone: "Asia/Jakarta"}
+	accounts, categories := testkit.NewAccounts(), testkit.NewCategories()
+	_, _ = accounts.Create(ctx, domain.FinancialAccount{ID: "a1", UserID: "u1"})
+	_, _ = categories.Create(ctx, domain.Category{ID: "c1", UserID: "u1", Kind: domain.CategoryExpense})
+	clock := testkit.Clock{Time: time.Date(2026, 8, 4, 17, 0, 0, 0, time.UTC)} // 5 August in Jakarta
+	svc := application.NewBillService(&testkit.Bills{}, accounts, categories, testkit.NewTransactions(accounts), &testkit.Audits{}, testkit.UOW{}, clock, &testkit.IDs{})
+	for _, tt := range []struct {
+		first  string
+		dueDay int
+		want   error
+	}{
+		{"2026-07-10", 10, nil},
+		{"2026-09-10", 10, nil},
+		{"2026-06-30", 31, nil},
+		{"2026-07-11", 10, domain.ErrInvalidInput}, // not a due day
+		{"2026-07-30", 31, domain.ErrInvalidInput}, // July has a 31st
+		{"2025-08-04", 4, nil},                     // 366 days back
+		{"2025-08-03", 3, domain.ErrInvalidInput},
+		{"2027-08-06", 6, nil}, // 366 days ahead
+		{"2027-08-07", 7, domain.ErrInvalidInput},
+	} {
+		first, err := time.Parse(time.DateOnly, tt.first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bill, err := svc.Create(ctx, user, domain.RecurringBill{Name: "Kos", Amount: 1, DueDay: tt.dueDay, CategoryID: "c1", AccountID: "a1", FirstDueDate: first})
+		if !errors.Is(err, tt.want) {
+			t.Errorf("%s on day %d: got %v, want %v", tt.first, tt.dueDay, err, tt.want)
+		} else if err == nil && !bill.FirstOccurrence(time.UTC).Equal(first) {
+			t.Errorf("%s: the first due date became %s", tt.first, bill.FirstOccurrence(time.UTC))
+		}
+	}
+}
