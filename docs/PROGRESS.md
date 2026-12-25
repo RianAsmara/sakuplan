@@ -3,7 +3,7 @@
 ## 2026-12-25 — Staging server, app fixes from the money review
 
 **Server (`deploy/staging`, same pattern as Noto staging)**
-- API, worker and Postgres run on the VPS shared with Noto. Not public yet: DNS and the site entry in Noto's Caddy are open.
+- API, worker and Postgres run on the VPS shared with Noto. Public since 2026-12-25 at `https://sakuplan-api.asmaraputra.web.id`, on a network of its own so it cannot reach Noto's services.
 - Images are built on the laptop from the committed code. The migration role owns the schema; the app role only reads and writes rows.
 - Backup before every deploy and nightly, kept 14 days on the same server. No off-host copy yet.
 - Checked: smoke test on the server, database ports closed from outside, upgrade 7 to 8, backup and restore on the laptop, Trivy.
@@ -16,6 +16,16 @@
 - The app asks for a salary that is not recorded, and releases or restores the buffer.
 - Release builds need `EXPO_PUBLIC_API_URL`.
 - Checked: tsc, lint and 227 Jest tests. Not checked on a phone or against a live API.
+
+## 2026-12-25 — Public address, stable Android app, password tool
+
+- Stable app: `python3 mobile/scripts/release_android.py --apk` builds a signed APK and puts it on `/unduh/`; without `--apk` it publishes only a signed update. Changes to native code need a new APK.
+- Signing keys are in `~/.sakuplan-keys`, outside git. Without them installed apps cannot be updated.
+- AUTH-001: registrations are limited per client address, and at most three passwords are hashed at once.
+- AUTH-002: the operator can set a password (`deploy/staging/scripts/set-password.sh`). It ends the user's sessions and writes an audit event. A login checked against the old password meanwhile gets no session.
+- A restore also keeps the live passwords. Tested: the reconcile SQL on a copy. Not repeated: a full restore on the server.
+- Checks: vet, race and vulnerability check clean; lint has the 38 known issues; public smoke test 13 of 13. The full integration suite passed for bd302e0; after that only the affected tests were run.
+- Open: no reset for users who forgot their password, no off-host backup, no legal and privacy review before a wider release.
 
 ## 2026-12-24 — Payday cycles, stopping bills and goals, safer suggestions
 
