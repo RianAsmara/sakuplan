@@ -54,7 +54,9 @@ def build_apk(app, env, version_code, runtime):
     log = WORK / "gradle.log"
     print(f"== gradle (log: {log})", flush=True)
     # The daemon would keep the key password in its environment.
-    run("./gradlew", "assembleRelease", "--no-daemon", "--console=plain", "-PreactNativeArchitectures=arm64-v8a,armeabi-v7a",
+    run("./gradlew", "assembleRelease", "--no-daemon", "--console=plain",
+        # The template's 512 MB of metaspace is too little for this many modules: the build hangs.
+        "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=2g", "-PreactNativeArchitectures=arm64-v8a,armeabi-v7a",
         cwd=app / "android", log=log,
         env={**env, "SAKUPLAN_KEYSTORE": str(KEYS / "release.jks"), "SAKUPLAN_KEYSTORE_PASSWORD": secret})
     apk = app / "android/app/build/outputs/apk/release/app-release.apk"
