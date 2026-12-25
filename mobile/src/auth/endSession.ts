@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { clearDraft } from '../onboarding/savedDraft'
 import { clearRefreshToken } from './secureTokens'
 import { useAuthStore } from './store'
 
@@ -8,7 +9,7 @@ import { useAuthStore } from './store'
  * account to sign in never sees this one's data.
  */
 export async function endSession(queryClient: QueryClient): Promise<void> {
-  await clearRefreshToken()
+  await Promise.all([clearRefreshToken(), clearDraft()])
   useAuthStore.getState().clearSession()
   queryClient.removeQueries()
 }

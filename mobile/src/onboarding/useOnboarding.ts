@@ -21,7 +21,7 @@ export function useOnboardingPreview(answers: Answers) {
         throw new ApiError('failed_to_preview_plan', statusFromError(error), errorBody(error))
       }
     },
-    // The answers are not kept longer than the screen, and a figure is never an old one.
+    // A figure is never an old one.
     gcTime: 0,
     staleTime: 0,
     retry: (count, error) => count < 2 && error.outcomeUnknown,

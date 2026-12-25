@@ -2,9 +2,16 @@ import { fireEvent, screen } from '@testing-library/react-native'
 import OnboardingScreen from '../../app/(app)/onboarding'
 import { api } from '../api/client'
 import { answer, failure, renderScreen, settle, texts, valueOf } from '../testing/renderScreen'
+import { clearDraft, loadDraft, saveDraft } from './savedDraft'
 import { emptyDraft, problemOf, similarBill, toAnswers, toggleCost, togglePerson, COST_PRESETS, type Draft, type Known } from './draft'
 
 const mockReplace = jest.fn()
+const mockStore = new Map<string, string>()
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => mockStore.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => void mockStore.set(key, value),
+  deleteItemAsync: async (key: string) => void mockStore.delete(key),
+}))
 jest.mock('../api/client', () => ({ api: { get: jest.fn(), post: jest.fn() } }))
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: mockReplace }),
@@ -74,7 +81,10 @@ const type = async (label: string, text: string) => fireEvent.changeText(screen.
 const posted = (url: string) => (api.post as jest.Mock).mock.calls.filter(([path]) => path === url).map(([, body]) => body)
 const next = () => press('Lanjut')
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockStore.clear()
+})
 
 /** Answers all seven questions; leaves the screen on the plan. */
 async function answerAll() {
@@ -131,6 +141,7 @@ it('turns seven answers into a plan and saves exactly the plan shown', async () 
   await press('Simpan dan pakai rencana ini')
   expect(posted('/v1/onboarding/apply')).toEqual([{ answers: { ...answers, savings: 300_000 }, preview_id: 'p1', acknowledge_shortfall: true, replace_budgets: true }])
   expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/home')
+  expect(mockStore.size).toBe(0)
 }, 30_000)
 
 it('can be skipped', async () => {
@@ -139,6 +150,46 @@ it('can be skipped', async () => {
   await press('Lewati dulu')
   expect(posted('/v1/onboarding/skip')).toHaveLength(1)
   expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/home')
+})
+
+it('asks before leaving answers, and picks them up again', async () => {
+  serve()
+  const first = await renderScreen(<OnboardingScreen />)
+  await press('Menabung untuk sesuatu')
+  await type('Menabung untuk apa?', 'Kamera')
+  await settle()
+  await press('Lewati dulu')
+  expect(posted('/v1/onboarding/skip')).toHaveLength(0)
+  await press('Lanjutkan nanti')
+  expect(posted('/v1/onboarding/skip')).toHaveLength(1)
+  first.clear()
+  await screen.unmount()
+
+  await renderScreen(<OnboardingScreen />)
+  expect(texts().join(' ')).toContain('Melanjutkan jawabanmu')
+  expect(screen.getByLabelText('Menabung untuk apa?').props.value).toBe('Kamera')
+  await press('Lewati dulu')
+  await press('Hapus jawaban dan lewati')
+  expect(posted('/v1/onboarding/skip')).toHaveLength(2)
+  expect(mockStore.size).toBe(0)
+}, 30_000)
+
+it('keeps unfinished answers for their user, for a week, and asks again about the money the next day', async () => {
+  const at = (day: number) => new Date(2026, 11, day, 9)
+  const typed: Draft = { ...emptyDraft, received: 'yes', income: 5 }
+  await saveDraft('u', typed, 3, at(1))
+  expect(await loadDraft('u', at(1))).toMatchObject({ step: 3, draft: { received: 'yes', income: 5 } })
+  expect((await loadDraft('u', at(2)))?.draft).toMatchObject({ received: undefined, income: 5 })
+  expect(await loadDraft('u', at(8))).toBeNull()
+  expect(mockStore.size).toBe(0)
+  await saveDraft('u', typed, 3, at(1))
+  expect(await loadDraft('someone else', at(1))).toBeNull()
+  expect(mockStore.size).toBe(0)
+  // A delete is never overtaken by a write that was still waiting.
+  void saveDraft('u', typed, 1)
+  void saveDraft('u', typed, 2)
+  await clearDraft()
+  expect(mockStore.size).toBe(0)
 })
 
 it('picks up a plan that was not complete', async () => {

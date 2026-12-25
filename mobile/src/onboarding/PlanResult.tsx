@@ -41,12 +41,15 @@ export function PlanResult({
   change,
   onEdit,
   onDone,
+  onLeave,
 }: {
   draft: Draft
   answers: Answers
   change: (patch: Partial<Draft>) => void
   onEdit: (step: number) => void
   onDone: () => void
+  /** Leaves while it is unclear whether the plan was saved. */
+  onLeave: () => void
 }) {
   const preview = useOnboardingPreview(answers)
   const apply = useApplyOnboarding()
@@ -54,7 +57,7 @@ export function PlanResult({
 
   if (apply.unclear) {
     return (
-      <UnclearOutcome onRetry={() => apply.retry({ onSuccess: onDone })} retrying={apply.isPending} onLeave={onDone} leaveLabel="Buka Beranda">
+      <UnclearOutcome onRetry={() => apply.retry({ onSuccess: onDone })} retrying={apply.isPending} onLeave={onLeave} leaveLabel="Buka Beranda">
         Belum ada jawaban dari server, jadi belum pasti rencanamu tersimpan. Coba lagi dari sini: tidak akan tersimpan dua kali.
       </UnclearOutcome>
     )

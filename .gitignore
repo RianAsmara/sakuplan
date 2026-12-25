@@ -13,3 +13,4 @@ dist/
 node_modules/
 .expo/
 __pycache__/
+client_secret*.json

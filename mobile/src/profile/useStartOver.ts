@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router'
 import { api, type components } from '../api/client'
 import { ApiError, statusFromError } from '../api/errors'
 import { forgetBillPayments } from '../bills/billPaymentAttempts'
+import { clearDraft } from '../onboarding/savedDraft'
 
 export const START_OVER_CONFIRMATION = 'KOSONGKAN'
 
@@ -21,6 +22,7 @@ export function useStartOver() {
     },
     onSuccess: async () => {
       forgetBillPayments()
+      await clearDraft()
       // Nothing erased may stay on screen, not even until the new answer is in.
       await queryClient.cancelQueries()
       void queryClient.resetQueries()

@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-26 — Unfinished onboarding answers
+
+- ONB-004: "Lewati dulu" asks first once something was typed. Unfinished answers stay on the phone (secure storage, bound to the user,
+  7 days) and are deleted when the plan is saved, the data is emptied, or the user logs out. The next day the app asks again whether the money is in.
+- App only, no migration. Checks: tsc, eslint, jest pass. Not checked on a phone.
+
 ## 2026-12-26 — Start over
 
 - USER-004: `POST /v1/me/start-over` erases the user's own records in one transaction and opens the onboarding again; button in

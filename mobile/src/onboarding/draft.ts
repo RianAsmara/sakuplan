@@ -40,7 +40,7 @@ export interface LargeRow {
   dateText: string
 }
 
-/** Everything typed so far. It lives in memory only, until the plan is saved. */
+/** Everything typed so far. Until the plan is saved it is only on this phone, see savedDraft. */
 export interface Draft {
   purpose?: Purpose
   /** Continue this goal, which asks for nothing yet, or 'new'. */
@@ -118,8 +118,8 @@ export const COST_PRESETS: Preset[] = [
 ]
 
 let lastId = 0
-/** An id within the draft. The API wants one for a new account. */
-export const newId = () => `baru-${++lastId}`
+/** An id within the draft, also unique in one that is picked up later. The API wants one for a new account. */
+export const newId = () => `baru-${Date.now().toString(36)}-${++lastId}`
 
 export function toggleCost(draft: Draft, preset: Preset): Draft {
   const has = draft.costs.some((cost) => cost.name === preset.name)
