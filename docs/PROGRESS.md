@@ -1,5 +1,10 @@
 # Progress
 
+## 2026-12-26 — Backup copies outside the server
+
+- `deploy/staging/scripts/pull-backup.sh`: the laptop fetches the newest database backup daily, encrypted and checked, kept 14 days.
+- Checked: a copy restored into an empty PostgreSQL 17, an unreachable server, a missing password. Not checked: a full rebuild of the server from a copy.
+
 ## 2026-12-26 — Google sign-in, new logo, moving splash screen
 
 - AUTH-007: `POST /v1/auth/google/challenge` and `POST /v1/auth/google`; the button is on the login and register screens. A user without

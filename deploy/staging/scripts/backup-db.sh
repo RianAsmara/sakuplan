@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Database dump, checked and kept 14 days on the server. Runs before every deploy and nightly from cron:
 #   30 3 * * *  $HOME/sakuplan/deploy/staging/scripts/backup-db.sh >> $HOME/sakuplan-backup.log 2>&1
-# Dumps hold personal financial data. There is no off-host copy: losing the VPS loses them too (README, Backups).
+# Dumps hold personal financial data. The laptop fetches an encrypted copy daily (pull-backup.sh).
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."

@@ -58,7 +58,20 @@ the newer migrations were additive. Otherwise also restore the backup made by th
 
 ## Backups
 
-Before every deploy, and nightly from cron, to `~deploy/sakuplan-backups` (kept 14 days). There is **no off-host copy
-yet**: losing the VPS loses the data and the backups. Restore with `scripts/restore-db.sh <file.dump>`:
+Before every deploy, and nightly from cron, to `~deploy/sakuplan-backups` (kept 14 days).
+
+The laptop copies the newest one every day at 09:00, or when it is next on: encrypted, compared with the server's checksum,
+kept 14 days in `~/.local/share/sakuplan-backups`. A desktop message appears when copying keeps failing. Set it up again with
+`bash deploy/staging/scripts/pull-backup.sh --install`; run that also after changing the script. The password is
+`~/.sakuplan-keys/backup.password`: **without it the copies cannot be read**, so keep it in a password manager as well.
+
+To restore from a copy when the server's own backups are gone, decrypt it straight to the server:
+
+```bash
+gpg --batch --pinentry-mode loopback --passphrase-file ~/.sakuplan-keys/backup.password -d <copy>.dump.gpg |
+  ssh noto-staging 'umask 077; cat > ~/sakuplan-backups/from-laptop.dump'
+```
+
+Restore with `scripts/restore-db.sh <file.dump>`:
 it prepares the dump in a separate database, takes passwords, deletions, suspensions, roles and AI consent over from the live one,
 then swaps them and keeps the previous database under another name.
