@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-25 — Staging server, app fixes from the money review
+
+**Server (`deploy/staging`, same pattern as Noto staging)**
+- API, worker and Postgres run on the VPS shared with Noto. Not public yet: DNS and the site entry in Noto's Caddy are open.
+- Images are built on the laptop from the committed code. The migration role owns the schema; the app role only reads and writes rows.
+- Backup before every deploy and nightly, kept 14 days on the same server. No off-host copy yet.
+- Checked: smoke test on the server, database ports closed from outside, upgrade 7 to 8, backup and restore on the laptop, Trivy.
+- Known: `golang.org/x/text` in goose 3.27.3 has CVE-2026-56851 (denial of service). Goose runs only during a deploy, on our own files.
+
+**App (REC-004, BUD-004, BILL-001, BILL-005, GOAL-001, STS-002)**
+- The budget wizard subtracts bills, shows a shortfall and keeps typed savings.
+- Add and stop bills (with the first unpaid due date), add and archive goals, add further accounts.
+- A money request without a clear answer is repeated with the same key while its form is open. Requests time out after 30 s.
+- The app asks for a salary that is not recorded, and releases or restores the buffer.
+- Release builds need `EXPO_PUBLIC_API_URL`.
+- Checked: tsc, lint and 227 Jest tests. Not checked on a phone or against a live API.
+
 ## 2026-12-24 — Payday cycles, stopping bills and goals, safer suggestions
 
 - STS-002: goal commitments count per payday cycle and from `commitment_starts_on`. A budget that
