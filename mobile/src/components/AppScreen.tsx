@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { getTokenValue, ScrollView, type YStackProps } from 'tamagui'
+import { getTokenValue, type YStackProps } from 'tamagui'
 import { DetailHeader } from './AppHeader'
 import { FigureNotices } from './FigureNotices'
+import { KeyboardScroll } from './KeyboardScroll'
 import { Screen } from './primitives'
 
 /** A scrolling screen under the status bar. With `title` it gets the back header. */
@@ -18,21 +18,12 @@ export function AppScreen({
       edges={['top']}
     >
       {title ? <DetailHeader title={title} /> : null}
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          flex={1}
-          contentContainerStyle={{ flexGrow: 1 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Screen {...rest}>
-            <FigureNotices />
-            {children}
-          </Screen>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      <KeyboardScroll>
+        <Screen {...rest}>
+          <FigureNotices />
+          {children}
+        </Screen>
+      </KeyboardScroll>
     </SafeAreaView>
   )
 }
