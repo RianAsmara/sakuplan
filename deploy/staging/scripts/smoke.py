@@ -41,5 +41,15 @@ if call(200, "GET", f"/v1/accounts/{ids[0]}/balance", None, token).get("balance"
 call(200, "POST", f"/v1/accounts/{ids[1]}/restore", None, token)
 for p in ("/v1/me", "/v1/accounts", "/v1/bills", "/v1/goals", "/v1/dashboard", "/v1/planning/safe-to-spend"):
     call(200, "GET", p, None, token)
+# First plan: preview, save, and the status that ends the onboarding.
+answers = {"payday": 25, "next_income_on": "", "income_received": True, "income_varies": False, "income": 5000000,
+           "accounts": [], "bills": [], "bills_unsure": False, "large_costs": [], "savings": 0, "reserve": None, "saving_goal": None,
+           "living": [{"name": "Makan", "category_id": "00000000-0000-4000-8000-000000000101", "amount": 1000000}]}
+plan = call(200, "POST", "/v1/onboarding/preview", answers, token)
+call(200, "POST", "/v1/onboarding/apply", {"answers": answers, "preview_id": plan.get("preview_id"),
+                                           "acknowledge_shortfall": False, "replace_budgets": False}, token, {"Idempotency-Key": str(uuid.uuid4())})
+if call(200, "GET", "/v1/me", None, token).get("onboarding_status") != "completed":
+    failed = True
+    print("FAIL onboarding is not completed")
 call(202, "POST", "/v1/me/deletion", {"confirmation": "HAPUS", "password": password}, token)
 sys.exit(failed)

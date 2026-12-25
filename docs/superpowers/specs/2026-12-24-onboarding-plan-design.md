@@ -63,6 +63,20 @@ Integers only. A cycle runs from a payday to the day before the next.
     dated    = per large cost due on or after the cycle's start: ceil(amount / paydays from its start through the date)
     most     = needs - reserve - existing - dated
 
+Refined after the money review of 2026-12-25:
+
+- A large cost due within the cycle cannot wait. It is subtracted with the bills, before `needs`.
+- Money of the coming payday that is in already (at most 7 days early): there is no first part. The full cycle runs from
+  today to the day before the payday after that, and living costs of the days before the payday come on top of the month.
+  Until the payday Beranda holds only the bills due by then, so its figure is higher; the result says so.
+- Money still to come early does not move the cycle. Money that comes late, at most 7 days, starts the cycle that day.
+  A monthly bill counts at least once from the payday on, so one paid before late money comes is not counted twice.
+- The first part also holds the profile buffer and what existing goals still ask for in the present cycle.
+- The reserve cannot go below the profile buffer, because safe-to-spend holds that anyway.
+- "Belum yakin" for bills leaves the plan incomplete, also when some bills are known (`bills_unsure`).
+- Savings need a goal. A budget alone would hold them only until it ends.
+- One month, the suggested emergency fund, counts every bill once, without what is overdue.
+
 - `most < 0`: "Belum bisa menyisihkan ..." per large cost, latest due date first, whose commitment becomes 0. This is
   kept apart from a shortfall in needs.
 - `most >= 0`: "Paling banyak <most> bisa ditabung". Savings start at 0 and the user chooses up to `most`. What is not
@@ -119,14 +133,14 @@ Four people on 2,602,441 with bills 1,150,000, living 2,300,000 and the same sch
 | first part, full cycle | two budgets, both active, without overlap |
 | living costs | allocations; bills are never allocations |
 | dated + chosen savings + existing commitments | the budget's `savings_commitment` |
-| each large cost, the saving goal | a goal with its own commitment and `commitment_starts_on` = start of the full cycle |
+| each large cost, the saving goal | a goal with its own commitment and `commitment_starts_on` = start of the full cycle, or today for a cost due before it |
 | reserve | the budget's `minimum_buffer`, which the user can release |
 | bill answers | a bill with its first unpaid due date |
 
 ## Storage
 
 - `users.onboarding_status`: pending, skipped, completed, with a timestamp. Existing users become `skipped`.
-- New default expense categories: Anak, Keluarga, Cicilan. In recommendations Keluarga and Cicilan have weight 0.
+- New default expense categories: Anak, Keluarga, Cicilan. In recommendations all three have weight 0.
 - Answers themselves are not stored, nor logged, nor sent to the AI provider.
 
 ## API

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,13 +204,13 @@ func TestOnboardingPlans(t *testing.T) {
 		},
 			&want{dec24, "2026-12-31", 1_000_000, 0, 0, 800_000, 50_000, 0, 0, 0, 150_000, 0},
 			&want{"2027-01-01", "2027-01-31", 8_000_000, 0, 0, 3_100_000, 400_000, 0, 0, 0, 4_500_000, 0}, 4_500_000, 0, nil},
-		// The salary comes on the 23rd: 22 December alone is before it, and the
-		// cycle still ends on 24 January.
+		// The salary comes on the 23rd, but the cycle still starts on the payday:
+		// 22..24 December is 3 of 30 days, 240,000 + 100,000.
 		{"the salary comes early", "2026-12-22", func(a *application.OnboardingAnswers) {
 			a.NextIncomeOn, a.Savings, a.LargeCosts = "2026-12-23", 0, nil
 		},
-			&want{"2026-12-22", "2026-12-22", 400_000, 0, 0, 113_334, 20_000, 0, 0, 0, 266_666, 0},
-			&want{"2026-12-23", jan24, 8_000_000, 0, 3_400_000, 3_400_000, 400_000, 0, 0, 0, 800_000, 0}, 800_000, 0, nil},
+			&want{"2026-12-22", dec24, 400_000, 0, 0, 340_000, 20_000, 0, 0, 0, 40_000, 0},
+			&want{dec25, jan24, 8_000_000, 0, 3_400_000, 3_400_000, 400_000, 0, 0, 0, 800_000, 0}, 800_000, 0, nil},
 		// The salary comes on the 28th: 3 of the 31 days from 25 December first.
 		// 2,400,000*3/31 = 232,258.1 and 1,000,000*3/31 = 96,774.2, each rounded up.
 		{"the salary is late", dec25, func(a *application.OnboardingAnswers) {
@@ -217,6 +218,32 @@ func TestOnboardingPlans(t *testing.T) {
 		},
 			&want{dec25, "2026-12-27", 400_000, 0, 0, 329_034, 20_000, 0, 0, 0, 50_966, 0},
 			&want{"2026-12-28", jan24, 8_000_000, 0, 3_400_000, 3_400_000, 400_000, 0, 0, 0, 800_000, 0}, 800_000, 0, nil},
+		// The December salary came on the 23rd and is in the 8,400,000. Nothing
+		// else comes until 25 January, so living costs are a month and a day:
+		// 3,400,000 + 113,334. 8,000,000 - 3,400,000 - 3,513,334 - 400,000 = 686,666.
+		{"the salary is already in", dec24, func(a *application.OnboardingAnswers) {
+			a.Accounts, a.IncomeReceived, a.Savings, a.LargeCosts = cash(8_400_000), true, 0, nil
+		},
+			nil, &want{dec24, jan24, 8_000_000, 0, 3_400_000, 3_513_334, 400_000, 0, 0, 0, 686_666, 0}, 686_666, 400_000, []string{"SALARY_ALREADY_IN"}},
+		// Rent due on 26 December is paid before the money comes on the 28th. The
+		// next one, 26 January, belongs to the cycle after this.
+		{"a late salary charges the rent once", dec25, func(a *application.OnboardingAnswers) {
+			a.NextIncomeOn, a.Savings, a.LargeCosts = "2026-12-28", 0, nil
+			a.Accounts, a.Bills, a.Living = cash(2_000_000), []application.OnboardingBill{rent(1_000_000, 26, "2026-12-26")}, living(3_100_000)
+		},
+			&want{dec25, "2026-12-27", 2_000_000, 0, 1_000_000, 300_000, 100_000, 0, 0, 0, 600_000, 0},
+			&want{"2026-12-28", jan24, 8_000_000, 0, 0, 3_100_000, 400_000, 0, 0, 0, 4_500_000, 0}, 4_500_000, 0, nil},
+		// 900,000 on 1 January cannot wait. 1,200,000 - 900,000 leaves 300,000,
+		// less than the full reserve, and nothing to save.
+		{"a cost within the cycle comes before the reserve", dec25, func(a *application.OnboardingAnswers) {
+			a.LargeCosts, a.Savings = []application.OnboardingCost{{Name: "Servis", Amount: 900_000, Date: "2027-01-01"}}, 0
+		},
+			nil, &want{dec25, jan24, 8_000_000, 0, 3_400_000, 3_400_000, 300_000, 0, 900_000, 0, 0, 0}, 0, 400_000, nil},
+		// 1,700,000 - 1,200,000 - 400,000 of older money = 100,000 short.
+		{"a cost within the cycle that does not fit", dec25, func(a *application.OnboardingAnswers) {
+			a.LargeCosts, a.Savings = []application.OnboardingCost{{Name: "Servis", Amount: 1_700_000, Date: "2027-01-01"}}, 0
+		},
+			nil, &want{dec25, jan24, 8_400_000, 0, 3_400_000, 3_400_000, 0, 0, 1_700_000, 0, 0, 100_000}, 0, 0, []string{"SHORTFALL"}},
 		{"more savings than fit", dec24, func(a *application.OnboardingAnswers) { a.Savings = 371_429 },
 			&want{dec24, dec24, 400_000, 0, 0, 113_334, 20_000, 0, 0, 0, 266_666, 0},
 			&want{dec25, jan24, 8_000_000, 0, 3_400_000, 3_400_000, 400_000, 0, 428_572, 371_428, 0, 0}, 371_428, 0, []string{"SAVINGS_LOWERED"}},
@@ -265,14 +292,17 @@ func TestOnboardingWarnsAboutInstalmentsAtTheLimits(t *testing.T) {
 }
 
 func TestOnboardingUnansweredNeverMakesMoneyAvailable(t *testing.T) {
-	for missing, change := range map[string]func(*application.OnboardingAnswers){
-		"income":   func(a *application.OnboardingAnswers) { a.Income = nil },
-		"bills":    func(a *application.OnboardingAnswers) { a.Bills = nil },
-		"living":   func(a *application.OnboardingAnswers) { a.Living = nil },
-		"accounts": func(a *application.OnboardingAnswers) { a.Accounts, a.Bills = nil, []application.OnboardingBill{} },
+	for name, change := range map[string]func(*application.OnboardingAnswers){
+		"income":      func(a *application.OnboardingAnswers) { a.Income = nil },
+		"bills":       func(a *application.OnboardingAnswers) { a.Bills = nil },
+		"bills, all":  func(a *application.OnboardingAnswers) { a.Bills, a.BillsUnsure = nil, true },
+		"bills, some": func(a *application.OnboardingAnswers) { a.BillsUnsure = true },
+		"living":      func(a *application.OnboardingAnswers) { a.Living = nil },
+		"accounts":    func(a *application.OnboardingAnswers) { a.Accounts, a.Bills = nil, []application.OnboardingBill{} },
 	} {
 		answers := family()
 		change(&answers)
+		missing, _, _ := strings.Cut(name, ",")
 		got, err := newOnboarding(t, "2026-12-24").svc.Preview(context.Background(), "u1", answers)
 		if err != nil {
 			t.Fatal(missing, err)
@@ -300,6 +330,7 @@ func TestOnboardingRefusesBadAnswers(t *testing.T) {
 		"bill on another day":   func(a *application.OnboardingAnswers) { a.Bills[0].FirstDueDate = "2027-01-02" },
 		"unknown category":      func(a *application.OnboardingAnswers) { a.Living[0].CategoryID = "x" },
 		"cost in the past":      func(a *application.OnboardingAnswers) { a.LargeCosts[0].Date = "2026-12-23" },
+		"savings for nothing":   func(a *application.OnboardingAnswers) { a.SavingGoal = nil },
 		"nameless cost":         func(a *application.OnboardingAnswers) { a.LargeCosts[0].Name = " " },
 		"free cost":             func(a *application.OnboardingAnswers) { a.LargeCosts[0].Amount = 0 },
 	} {
@@ -321,12 +352,12 @@ func TestOnboardingRefusesBadAnswers(t *testing.T) {
 func TestOnboardingPropertiesOfAnyPlan(t *testing.T) {
 	ctx := context.Background()
 	for seed := range uint64(1500) {
-		rng := rand.New(rand.NewPCG(seed, 7))
+		rng := rand.New(rand.NewPCG(seed, 7)) //nolint:gosec // a fixed seed makes a failure reproducible
 		amount := func(most int64) domain.Money { return domain.Money(rng.Int64N(most + 1)) }
 		today := time.Date(2026, 1, 1+rng.IntN(400), 0, 0, 0, 0, time.UTC)
 		f := newOnboarding(t, today.Format(time.DateOnly))
 		answers := application.OnboardingAnswers{
-			Payday: 1 + rng.IntN(31), Income: rp(amount(12_000_000)), IncomeReceived: rng.IntN(2) == 0, Savings: amount(500_000),
+			Payday: 1 + rng.IntN(31), Income: rp(amount(12_000_000)), IncomeReceived: rng.IntN(2) == 0, Savings: amount(500_000), SavingGoal: &application.OnboardingGoal{Name: "Tabungan", TargetAmount: rp(5_000_000)},
 			Accounts: []application.OnboardingAccount{{Ref: "a", Name: "Dompet", Type: domain.AccountCash, Balance: amount(9_000_000), Spendable: rng.IntN(5) > 0}},
 			Bills:    []application.OnboardingBill{}, Living: []application.OnboardingLiving{},
 		}
@@ -350,7 +381,7 @@ func TestOnboardingPropertiesOfAnyPlan(t *testing.T) {
 			if in, out := p.Income+p.Shortfall, p.Carried+p.Bills+p.Living+p.Reserve+p.ExistingGoals+p.Dated+p.Savings+p.Unallocated; in != out {
 				t.Errorf("seed %d: %d comes in and %d is planned", seed, in, out)
 			}
-			if min(p.Reserve, p.Dated, p.Savings, p.Unallocated, p.Shortfall, p.Carried) < 0 || (p.Shortfall > 0 && p.Reserve+p.Savings+p.Unallocated > 0) {
+			if min(p.Reserve, p.Dated, p.Savings, p.Unallocated, p.Shortfall, p.Carried) < 0 || (p.Shortfall > 0 && p.Reserve+p.Savings+p.Unallocated+p.ExistingGoals > 0) {
 				t.Errorf("seed %d: %+v", seed, p)
 			}
 			for _, c := range p.Costs {
@@ -368,7 +399,7 @@ func TestOnboardingPropertiesOfAnyPlan(t *testing.T) {
 				t.Fatalf("seed %d: %v", seed, err)
 			}
 		}
-		if len(f.budgets.ByID) != len(parts) || len(f.accounts.ByID) != 1 || len(f.goals.Items) != len(answers.LargeCosts) || len(f.bills.Items) != len(answers.Bills) {
+		if len(f.budgets.ByID) != len(parts) || len(f.accounts.ByID) != 1 || len(f.goals.Items) != len(answers.LargeCosts)+1 || len(f.bills.Items) != len(answers.Bills) {
 			t.Fatalf("seed %d: stored %d budgets, %d accounts, %d goals, %d bills", seed, len(f.budgets.ByID), len(f.accounts.ByID), len(f.goals.Items), len(f.bills.Items))
 		}
 		for _, b := range f.budgets.ByID {

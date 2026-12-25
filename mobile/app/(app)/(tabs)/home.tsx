@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import { useIsFocused, useRouter } from 'expo-router'
+import { Redirect, useIsFocused, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { ChevronRight } from '@tamagui/lucide-icons-2'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -45,6 +45,8 @@ export default function HomeScreen() {
   const dashboard = useDashboard()
   const safeToSpend = useSafeToSpend()
   const data = dashboard.data
+  const { data: user } = useCurrentUser()
+  if (user?.onboarding_status === 'pending') return <Redirect href="/(app)/onboarding" />
 
   return (
     <SafeAreaView

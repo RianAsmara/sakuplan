@@ -5,12 +5,14 @@ import { getTokenValue, XStack, YStack } from 'tamagui'
 import { TabHeader } from '../../../src/components/AppHeader'
 import { AppScreen } from '../../../src/components/AppScreen'
 import { Body, GroupLabel } from '../../../src/components/primitives'
+import { useCurrentUser } from '../../../src/auth/useCurrentUser'
 import { useUnreadCount } from '../../../src/notifications/useUnreadCount'
 import { useBudgetSuggestions } from '../../../src/suggestions/useBudgetSuggestions'
 import {
   AccountIcon,
   AiSuggestionIcon,
   BillIcon,
+  BudgetIcon,
   GoalIcon,
   NotificationIcon,
   PrivacyIcon,
@@ -59,6 +61,7 @@ export default function MoreScreen() {
   const router = useRouter()
   const suggestions = useBudgetSuggestions()
   const unread = useUnreadCount()
+  const { data: user } = useCurrentUser()
 
   return (
     <AppScreen gap="$6">
@@ -80,6 +83,13 @@ export default function MoreScreen() {
 
           <YStack>
             <GroupLabel marginBottom="$1">Perencanaan</GroupLabel>
+            {user && user.onboarding_status !== 'completed' ? (
+              <NavRow
+                icon={<BudgetIcon size={24} />}
+                label="Buat rencana pertama"
+                onPress={() => router.push('/(app)/onboarding')}
+              />
+            ) : null}
             <NavRow
               icon={<BillIcon size={24} />}
               label="Tagihan berulang"

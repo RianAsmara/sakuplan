@@ -40,15 +40,18 @@ type OnboardingAnswers struct {
 	Payday int `json:"payday"`
 	// NextIncomeOn is empty when the money comes on the payday.
 	NextIncomeOn string `json:"next_income_on"`
-	// IncomeReceived counts only when the full cycle starts today.
+	// IncomeReceived tells that the money of a payday today or within a week is
+	// in already. It counts at no other time.
 	IncomeReceived bool                `json:"income_received"`
 	IncomeVaries   bool                `json:"income_varies"`
 	Income         *domain.Money       `json:"income"`
 	Accounts       []OnboardingAccount `json:"accounts"`
 	Bills          []OnboardingBill    `json:"bills"`
-	Living         []OnboardingLiving  `json:"living"`
-	SavingGoal     *OnboardingGoal     `json:"saving_goal"`
-	LargeCosts     []OnboardingCost    `json:"large_costs"`
+	// BillsUnsure keeps the given bills while others are not known yet.
+	BillsUnsure bool               `json:"bills_unsure"`
+	Living      []OnboardingLiving `json:"living"`
+	SavingGoal  *OnboardingGoal    `json:"saving_goal"`
+	LargeCosts  []OnboardingCost   `json:"large_costs"`
 	// Savings is what the user chooses to save per cycle.
 	Savings domain.Money `json:"savings"`
 	// Reserve replaces the calculated reserve of the full cycle.
@@ -164,9 +167,9 @@ func (s *OnboardingService) preview(ctx context.Context, user domain.User, answe
 		}
 	}
 	if plan.Full != nil {
-		budgets, err := s.budgets.List(ctx, user.ID)
-		if err != nil {
-			return OnboardingPreview{}, err
+		budgets, listErr := s.budgets.List(ctx, user.ID)
+		if listErr != nil {
+			return OnboardingPreview{}, listErr
 		}
 		for _, b := range budgets {
 			start, end := domain.CalendarDate(b.StartDate), domain.CalendarDate(b.EndDate)
@@ -206,7 +209,8 @@ func (s *OnboardingService) facts(ctx context.Context, user domain.User, in Onbo
 		return planFacts{}, err
 	}
 	today := domain.CalendarDate(now)
-	if in.Payday < 1 || in.Payday > 31 || len(in.Accounts) > maxPlanItems || len(in.Bills) > maxPlanItems || len(in.Living) > maxPlanItems || len(in.LargeCosts) > maxPlanItems || !planAmount(in.Savings, 0) {
+	// Savings without a goal would be held only as long as the budget runs.
+	if (in.Savings > 0 && in.SavingGoal == nil) || in.Payday < 1 || in.Payday > 31 || len(in.Accounts) > maxPlanItems || len(in.Bills) > maxPlanItems || len(in.Living) > maxPlanItems || len(in.LargeCosts) > maxPlanItems || !planAmount(in.Savings, 0) {
 		return planFacts{}, domain.ErrInvalidInput
 	}
 	for _, amount := range []*domain.Money{in.Income, in.Reserve} {
@@ -236,7 +240,7 @@ func (s *OnboardingService) facts(ctx context.Context, user domain.User, in Onbo
 	if err != nil {
 		return planFacts{}, err
 	}
-	if len(existing) > 0 || in.Bills != nil {
+	if f.billsUnsure = in.BillsUnsure; in.Bills != nil {
 		f.bills = append([]domain.RecurringBill{}, existing...)
 	}
 	for _, b := range in.Bills {
@@ -307,7 +311,12 @@ func (s *OnboardingService) goalFacts(ctx context.Context, userID string, in Onb
 		return err
 	}
 	names := map[string]bool{}
-	_, _, cycleEnd, err := onboardingCycle(f.today, f.nextIncome, f.payday)
+	_, _, cycleEnd, err := onboardingCycle(f.today, f.nextIncome, f.incomeReceived, f.payday)
+	if err != nil {
+		return err
+	}
+	// As safe-to-spend counts it, with the payday the user gives now.
+	thisCycle, err := s.goals.SpendableByGoal(ctx, userID, startOfDateIn(lastPayday(f.today, f.payday), f.location))
 	if err != nil {
 		return err
 	}
@@ -318,11 +327,15 @@ func (s *OnboardingService) goalFacts(ctx context.Context, userID string, in Onb
 		if g.Status != domain.GoalActive || domain.CalendarDate(g.CommitmentStartsOn).After(cycleEnd) {
 			continue
 		}
-		contributed, err := s.goals.ContributedTotal(ctx, userID, g.ID)
-		if err != nil {
-			return err
+		contributed, sumErr := s.goals.ContributedTotal(ctx, userID, g.ID)
+		if sumErr != nil {
+			return sumErr
 		}
-		f.existingGoals += max(0, min(g.MonthlyCommitment, g.TargetAmount-contributed))
+		missing := g.TargetAmount - contributed
+		f.existingGoals += max(0, min(g.MonthlyCommitment, missing))
+		if !domain.CalendarDate(g.CommitmentStartsOn).After(f.today) {
+			f.goalsBefore += max(0, min(g.MonthlyCommitment-thisCycle[g.ID], missing))
+		}
 		if f.existingGoals > maxPlanAmount {
 			return domain.ErrInvalidInput
 		}
@@ -352,8 +365,8 @@ func (s *OnboardingService) goalFacts(ctx context.Context, userID string, in Onb
 		}
 	}
 	for _, c := range in.LargeCosts {
-		due, err := planDate(c.Date, f.today, maxCostDays)
-		if err != nil || !planAmount(c.Amount, 1) {
+		due, dateErr := planDate(c.Date, f.today, maxCostDays)
+		if dateErr != nil || !planAmount(c.Amount, 1) {
 			return domain.ErrInvalidInput
 		}
 		if err = add(c.Name); err != nil {
@@ -406,12 +419,12 @@ func (s *OnboardingService) Apply(ctx context.Context, userID string, in ApplyOn
 	if !validIdempotencyKey(in.IdempotencyKey) {
 		return domain.User{}, domain.ErrInvalidInput
 	}
-	hash, err := canonicalHash(in)
-	if err != nil {
-		return domain.User{}, err
+	hash, hashErr := canonicalHash(in)
+	if hashErr != nil {
+		return domain.User{}, hashErr
 	}
 	var out domain.User
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	err := s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
 		// The lock makes a second request wait and then find the first one done.
 		user, err := s.users.GetForUpdate(txctx, userID)
 		if err != nil {
@@ -468,15 +481,15 @@ func (s *OnboardingService) store(ctx context.Context, user *domain.User, in Onb
 	}
 	accounts := map[string]string{}
 	for _, a := range in.Accounts {
-		created, err := s.newAccount.Create(ctx, user.ID, CreateAccountInput{Name: a.Name, Type: a.Type, Currency: user.Currency, InitialBalance: a.Balance, Spendable: a.Spendable})
-		if err != nil {
-			return err
+		created, createErr := s.newAccount.Create(ctx, user.ID, CreateAccountInput{Name: a.Name, Type: a.Type, Currency: user.Currency, InitialBalance: a.Balance, Spendable: a.Spendable})
+		if createErr != nil {
+			return createErr
 		}
 		accounts[a.Ref] = created.ID
 	}
 	for _, b := range in.Bills {
-		first, err := time.Parse(time.DateOnly, b.FirstDueDate)
-		if err != nil {
+		first, dateErr := time.Parse(time.DateOnly, b.FirstDueDate)
+		if dateErr != nil {
 			return domain.ErrInvalidInput
 		}
 		account := b.Account
@@ -526,7 +539,7 @@ func (s *OnboardingService) budgetOf(userID string, part PlanPart, now time.Time
 }
 
 // storeGoals adds the saving goal and one goal per large cost. A cost due
-// before the full cycle is asked for in full from today, the others per cycle.
+// before the payday is asked for in full from today, the others per cycle.
 func (s *OnboardingService) storeGoals(ctx context.Context, user domain.User, in OnboardingAnswers, preview OnboardingPreview) error {
 	if g := preview.Goal; g != nil && g.TargetAmount > 0 {
 		goal := domain.SavingGoal{Name: g.Name, TargetAmount: g.TargetAmount, CommitmentStartsOn: preview.goalsStart}
@@ -545,16 +558,11 @@ func (s *OnboardingService) storeGoals(ctx context.Context, user domain.User, in
 		}
 	}
 	perCycle := map[string]domain.Money{}
-	starts := map[string]time.Time{}
 	for _, part := range []*PlanPart{preview.First, preview.Full} {
 		if part == nil {
 			continue
 		}
 		for _, c := range part.Costs {
-			starts[c.Name] = preview.goalsStart
-			if part == preview.First {
-				starts[c.Name] = part.start
-			}
 			if !c.Postponed {
 				perCycle[c.Name] = c.Amount
 			}
@@ -566,7 +574,11 @@ func (s *OnboardingService) storeGoals(ctx context.Context, user domain.User, in
 		if err != nil {
 			return domain.ErrInvalidInput
 		}
-		if _, err = s.newGoal.Create(ctx, user, domain.SavingGoal{Name: name, TargetAmount: c.Amount, TargetDate: date, MonthlyCommitment: perCycle[name], CommitmentStartsOn: starts[name]}); err != nil {
+		starts := preview.goalsStart
+		if date.Before(starts) {
+			starts = time.Time{} // today
+		}
+		if _, err = s.newGoal.Create(ctx, user, domain.SavingGoal{Name: name, TargetAmount: c.Amount, TargetDate: date, MonthlyCommitment: perCycle[name], CommitmentStartsOn: starts}); err != nil {
 			return err
 		}
 	}

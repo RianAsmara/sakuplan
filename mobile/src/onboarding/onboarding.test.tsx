@@ -1,0 +1,232 @@
+import { fireEvent, screen } from '@testing-library/react-native'
+import OnboardingScreen from '../../app/(app)/onboarding'
+import { api } from '../api/client'
+import { answer, failure, renderScreen, settle, texts, valueOf } from '../testing/renderScreen'
+import { emptyDraft, problemOf, toAnswers, toggleCost, togglePerson, COST_PRESETS, type Draft, type Known } from './draft'
+
+const mockReplace = jest.fn()
+jest.mock('../api/client', () => ({ api: { get: jest.fn(), post: jest.fn() } }))
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ replace: mockReplace }),
+  Redirect: ({ href }: { href: string }) => {
+    mockReplace(href)
+    return null
+  },
+}))
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default)
+jest.mock('../time/today', () => {
+  const today = new Date(2026, 11, 10, 9)
+  return { useToday: () => today }
+})
+
+const user = { id: 'u', display_name: 'Rian', payday: 25, onboarding_status: 'pending' }
+const part = {
+  start: '2026-12-25',
+  end: '2027-01-24',
+  income: 8_000_000,
+  carried_shortfall: 0,
+  bills: 2_000_000,
+  living: 2_400_000,
+  reserve: 400_000,
+  existing_goals: 0,
+  dated: 0,
+  savings: 0,
+  unallocated: 3_200_000,
+  shortfall: 0,
+  bill_lines: [{ name: 'Sewa atau KPR', amount: 2_000_000, source: 'answer' }],
+  living_lines: [{ name: 'Makan dan dapur', amount: 2_400_000, source: 'answer' }],
+  costs: [],
+}
+const plan = {
+  date: '2026-12-10',
+  missing: [],
+  first: null,
+  full: part,
+  most_savings: 3_200_000,
+  most_reserve: 3_600_000,
+  least_reserve: 0,
+  extra_money: 0,
+  one_month: 4_400_000,
+  bills_on_payday: 0,
+  instalments: 0,
+  warnings: [],
+  saving_goal: { name: 'Dana darurat', target_amount: 4_400_000, source: 'estimate', per_cycle: 0 },
+  replaces: [],
+  preview_id: 'p1',
+  needs_acknowledgement: false,
+}
+
+function serve(preview: object | Error = plan, me: object = user) {
+  ;(api.get as jest.Mock).mockImplementation(answer({ '/v1/me': me, '/v1/accounts': { data: [] }, '/v1/bills': { data: [] }, '/v1/goals': { data: [] } }))
+  ;(api.post as jest.Mock).mockImplementation(
+    answer({ '/v1/onboarding/preview': preview, '/v1/onboarding/apply': { ...user, onboarding_status: 'completed' }, '/v1/onboarding/skip': { ...user, onboarding_status: 'skipped' } }),
+  )
+}
+const press = async (text: string) => {
+  await fireEvent.press(screen.getAllByText(text)[0])
+  await settle()
+}
+const type = async (label: string, text: string) => fireEvent.changeText(screen.getByLabelText(label), text)
+const posted = (url: string) => (api.post as jest.Mock).mock.calls.filter(([path]) => path === url).map(([, body]) => body)
+const next = () => press('Lanjut')
+
+beforeEach(() => jest.clearAllMocks())
+
+/** Answers all seven questions; leaves the screen on the plan. */
+async function answerAll() {
+  await press('Punya dana darurat')
+  await next()
+  await press('Makan dan dapur')
+  await press('Sewa atau KPR')
+  await next()
+  await type('Tanggal gajian setiap bulan (1 sampai 31)', '25')
+  await press('Kurang lebih tetap')
+  await press('25 Des 2026')
+  await next()
+  await type('Pemasukan setiap bulan (Rp)', '8000000')
+  await next()
+  await press('Tambah tempat uangmu')
+  await type('Saldo sekarang (Rp)', '1500000')
+  await press('Ya')
+  await next()
+  const amounts = screen.getAllByLabelText('Jumlah setiap bulan (Rp)')
+  await fireEvent.changeText(amounts[0], '2400000')
+  await fireEvent.changeText(amounts[1], '2000000')
+  await type('Tanggal jatuh tempo (1 sampai 31)', '5')
+  await fireEvent.press(screen.getAllByText('Tidak').at(-1)!)
+  await press('Belum')
+  await next()
+  await press('Lihat rencana')
+}
+
+it('turns seven answers into a plan and saves exactly the plan shown', async () => {
+  serve()
+  await renderScreen(<OnboardingScreen />)
+  await answerAll()
+  const answers = posted('/v1/onboarding/preview')[0]
+  expect(answers).toMatchObject({
+    payday: 25,
+    next_income_on: '',
+    income_received: false,
+    income: 8_000_000,
+    accounts: [{ name: 'Tunai', type: 'cash', balance: 1_500_000, spendable: true }],
+    bills: [{ name: 'Sewa atau KPR', amount: 2_000_000, due_day: 5, first_due_date: '2027-01-05' }],
+    bills_unsure: false,
+    living: [{ name: 'Makan dan dapur', amount: 2_400_000 }],
+    saving_goal: { name: 'Dana darurat', target_amount: null },
+    savings: 0,
+  })
+  expect(answers.bills[0].account).toBe(answers.accounts[0].ref)
+  expect(valueOf('Paling banyak bisa ditabung')).toBe('Rp3.200.000')
+  expect(posted('/v1/onboarding/apply')).toHaveLength(0)
+
+  await fireEvent.changeText(screen.getByLabelText('Ditabung untuk Dana darurat setiap gajian (Rp)'), '300000')
+  await press('Hitung ulang')
+  expect(posted('/v1/onboarding/preview').at(-1).savings).toBe(300_000)
+
+  await press('Simpan dan pakai rencana ini')
+  expect(posted('/v1/onboarding/apply')).toEqual([{ answers: { ...answers, savings: 300_000 }, preview_id: 'p1', acknowledge_shortfall: true, replace_budgets: true }])
+  expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/home')
+}, 30_000)
+
+it('can be skipped', async () => {
+  serve()
+  await renderScreen(<OnboardingScreen />)
+  await press('Lewati dulu')
+  expect(posted('/v1/onboarding/skip')).toHaveLength(1)
+  expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/home')
+})
+
+it('is over once it is completed', async () => {
+  serve(plan, { ...user, onboarding_status: 'completed' })
+  await renderScreen(<OnboardingScreen />)
+  expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/home')
+})
+
+it('shows a shortfall as one, without an offer to save', async () => {
+  const short = { ...part, reserve: 0, unallocated: 0, shortfall: 847_559 }
+  serve({ ...plan, full: short, most_savings: 0, most_reserve: 0, warnings: ['SHORTFALL'], needs_acknowledgement: true, replaces: [{ id: 'b', start: '2026-12-01', end: '2026-12-31' }] })
+  await renderScreen(<OnboardingScreen />)
+  await answerAll()
+  const shown = texts().join(' ')
+  expect(valueOf('Kurang untuk kebutuhan')).toBe('Rp847.559')
+  expect(shown).toContain('Kontak OJK di 157')
+  expect(shown).toContain('Anggaranmu untuk 1 Des 2026 sampai 31 Des 2026 akan ditutup')
+  expect(shown).not.toContain('Atur sendiri')
+  expect(shown).not.toContain('Paling banyak bisa ditabung')
+  await press('Saya paham, simpan')
+  expect(posted('/v1/onboarding/apply')).toHaveLength(1)
+}, 30_000)
+
+it('never calls the rest available while something is open', async () => {
+  serve({ ...plan, full: null, missing: ['living'], most_savings: 0, saving_goal: null })
+  await renderScreen(<OnboardingScreen />)
+  await answerAll()
+  const shown = texts().join(' ')
+  expect(shown).toContain('Belum diisi: belanja pokok.')
+  expect(shown).not.toContain('Paling banyak')
+  expect(shown).toContain('Simpan tanpa anggaran')
+}, 30_000)
+
+it('asks to look again when a figure changed before saving', async () => {
+  serve()
+  await renderScreen(<OnboardingScreen />)
+  await answerAll()
+  ;(api.post as jest.Mock).mockImplementation(answer({ '/v1/onboarding/preview': plan, '/v1/onboarding/apply': failure(409) }))
+  await press('Simpan dan pakai rencana ini')
+  expect(texts().join(' ')).toContain('Ada angka yang baru berubah')
+  expect(mockReplace).not.toHaveBeenCalled()
+}, 30_000)
+
+describe('the answers', () => {
+  const known = (today: Date): Known => ({ today, accounts: [{ id: 'a', name: 'Tunai' }], goalNames: ['Motor'] })
+  const base: Draft = { ...emptyDraft, paydayText: '25', varies: 'no', income: 5_000_000 }
+
+  it('asks whether the money of a payday within a week is in already', () => {
+    const dec24 = known(new Date(2026, 11, 24, 9))
+    expect(problemOf(2, base, dec24)).toContain('sudah masuk atau belum')
+    expect(problemOf(2, { ...base, received: 'yes' }, dec24)).toBeNull()
+    expect(toAnswers({ ...base, received: 'yes' }, dec24).income_received).toBe(true)
+    expect(problemOf(2, { ...base, received: 'no' }, dec24)).toContain('kapan uang berikutnya')
+    // Far from the payday an earlier answer counts for nothing.
+    expect(toAnswers({ ...base, received: 'yes' }, known(new Date(2026, 11, 10))).income_received).toBe(false)
+  })
+
+  it.each([
+    ['28/12/2026', '2026-12-28'],
+    ['01/01/2027', '2027-01-01'],
+    ['02/01/2027', undefined], // eight days late
+    ['24/12/2026', undefined], // yesterday
+    ['18/01/2027', '2027-01-18'], // a week before the next payday
+    ['17/01/2027', undefined],
+  ])('money coming on %s, seen on the payday', (incomeOnText, sent) => {
+    const draft: Draft = { ...base, received: 'no', incomeOn: 'other', incomeOnText }
+    const payday = known(new Date(2026, 11, 25, 9))
+    expect(problemOf(2, draft, payday) === null).toBe(sent !== undefined)
+    if (sent) expect(toAnswers(draft, payday).next_income_on).toBe(sent)
+  })
+
+  it('leaves blank costs open instead of counting them as zero', () => {
+    let draft = base
+    for (const name of ['Makan dan dapur', 'Sewa atau KPR']) draft = toggleCost(draft, COST_PRESETS.find((preset) => preset.name === name)!)
+    const now = known(new Date(2026, 11, 10))
+    expect(problemOf(5, draft, now)).toBeNull()
+    expect(toAnswers(draft, now)).toMatchObject({ living: null, bills: [], bills_unsure: true })
+    expect(toAnswers(base, now)).toMatchObject({ living: null, bills_unsure: false })
+  })
+
+  it('refuses names that are taken and rows that are half filled in', () => {
+    const now = known(new Date(2026, 11, 10))
+    expect(problemOf(0, { ...base, purpose: 'saving', goalName: ' motor ', goalTarget: 1 }, now)).toContain('sudah punya target')
+    expect(problemOf(4, { ...base, accounts: [{ id: 'x', name: 'tunai', type: 'cash', balance: 1, spendable: 'yes', zeroConfirmed: false }] }, now)).toContain('dua akun')
+    expect(problemOf(4, { ...base, accounts: [{ id: 'x', name: 'BCA', type: 'bank', balance: 0, spendable: 'yes', zeroConfirmed: false }] }, now)).toContain('memang Rp0')
+    expect(problemOf(6, { ...base, large: [{ id: 'l', name: 'Mudik', amount: 0, dateText: '01/03/2027' }] }, now)).toContain('Lengkapi')
+  })
+
+  it('drops the costs of someone who is no longer paid for, but not what was typed', () => {
+    let draft = togglePerson(base, 'children')
+    for (const name of ['SPP', 'Les']) draft = toggleCost(draft, COST_PRESETS.find((preset) => preset.name === name)!)
+    draft.costs[0].amount = 500_000
+    expect(togglePerson(draft, 'children').costs.map((cost) => cost.name)).toEqual(['SPP'])
+  })
+})

@@ -1543,11 +1543,12 @@ components:
       properties:
         payday: { type: integer, minimum: 1, maximum: 31 }
         next_income_on: { type: string, description: 'YYYY-MM-DD within a week of the payday, or empty when the money comes on it.' }
-        income_received: { type: boolean, description: Counts only when the full cycle starts today. }
+        income_received: { type: boolean, description: The money of a payday today or within a week is in already. }
         income_varies: { type: boolean }
         income: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
         accounts: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingAccount' }, maxItems: 50 }
         bills: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingBill' }, maxItems: 50 }
+        bills_unsure: { type: boolean, description: Some bills are not known yet. The given ones are stored. }
         living: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingLiving' }, maxItems: 50 }
         saving_goal: { oneOf: [{ $ref: '#/components/schemas/OnboardingGoal' }, { type: 'null' }] }
         large_costs: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingCost' }, maxItems: 50 }
@@ -1636,7 +1637,7 @@ components:
         costs: { type: array, items: { $ref: '#/components/schemas/PlanCost' } }
     OnboardingPreview:
       type: object
-      required: [date, missing, first, full, most_savings, most_reserve, extra_money, one_month, bills_on_payday, instalments, warnings, saving_goal, replaces, preview_id, needs_acknowledgement]
+      required: [date, missing, first, full, most_savings, most_reserve, least_reserve, extra_money, one_month, bills_on_payday, instalments, warnings, saving_goal, replaces, preview_id, needs_acknowledgement]
       properties:
         date: { type: string, format: date }
         missing: { type: array, items: { type: string, enum: [income, accounts, bills, living] }, description: Unanswered questions. There are no periods while this is not empty. }
@@ -1644,11 +1645,12 @@ components:
         full: { oneOf: [{ $ref: '#/components/schemas/PlanPart' }, { type: 'null' }] }
         most_savings: { $ref: '#/components/schemas/Money' }
         most_reserve: { $ref: '#/components/schemas/Money' }
+        least_reserve: { $ref: '#/components/schemas/Money' }
         extra_money: { $ref: '#/components/schemas/Money' }
         one_month: { $ref: '#/components/schemas/Money' }
         bills_on_payday: { $ref: '#/components/schemas/Money' }
         instalments: { $ref: '#/components/schemas/Money' }
-        warnings: { type: array, items: { type: string, enum: [SHORTFALL_BEFORE_PAYDAY, SHORTFALL, LARGE_COSTS_POSTPONED, EXISTING_GOALS_DO_NOT_FIT, INSTALMENTS_HIGH, INSTALMENTS_VERY_HIGH, FUTURE_INCOME_NOT_COUNTED, SAVINGS_LOWERED] } }
+        warnings: { type: array, items: { type: string, enum: [SHORTFALL_BEFORE_PAYDAY, SHORTFALL, LARGE_COSTS_POSTPONED, EXISTING_GOALS_DO_NOT_FIT, INSTALMENTS_HIGH, INSTALMENTS_VERY_HIGH, FUTURE_INCOME_NOT_COUNTED, SAVINGS_LOWERED, SALARY_ALREADY_IN] } }
         saving_goal: { oneOf: [{ $ref: '#/components/schemas/PreviewGoal' }, { type: 'null' }] }
         replaces: { type: array, items: { $ref: '#/components/schemas/ReplacedBudget' } }
         preview_id: { type: string }

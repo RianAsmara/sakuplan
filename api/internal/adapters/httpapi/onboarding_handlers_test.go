@@ -14,7 +14,7 @@ func TestOnboardingHTTPFlow(t *testing.T) {
 	f.Categories.ByID[food] = domain.Category{ID: food, Kind: domain.CategoryExpense, IsDefault: true}
 	token := registerTestUser(t, server, "new@example.com")
 	answers := map[string]any{
-		"payday": 25, "income": 5_000_000, "savings": 100_000,
+		"payday": 25, "income": 5_000_000, "savings": 100_000, "saving_goal": map[string]any{"name": "Motor", "target_amount": 5_000_000},
 		"accounts": []any{map[string]any{"ref": "a", "name": "Dompet", "type": "cash", "balance": 1_000_000, "spendable": true}},
 		"bills":    []any{}, "living": []any{map[string]any{"name": "Makan", "category_id": food, "amount": 2_000_000}},
 	}

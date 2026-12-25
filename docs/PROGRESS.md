@@ -17,6 +17,18 @@
 - Release builds need `EXPO_PUBLIC_API_URL`.
 - Checked: tsc, lint and 227 Jest tests. Not checked on a phone or against a live API.
 
+## 2026-12-25 — Onboarding: a first plan from the user's answers
+
+- ONB-001 to ONB-006, API and app. Seven questions, then a plan for one payday cycle that the user adjusts and saves.
+  New users start there; existing users find it under Lainnya, "Buat rencana pertama". Rules: `docs/FINANCIAL_RULES.md` and the spec.
+- Migration 00009: onboarding status per user, categories Anak, Keluarga and Cicilan.
+- A money review found nine errors, among them an early salary counted twice. All are fixed, with hand-calculated tests
+  for most of them, and 150 random plans are compared with Beranda on PostgreSQL.
+- Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the 38 known issues.
+- Open for the product owner: how Beranda treats bills between an early salary and payday; whether a December shortfall of
+  someone with daily income carries into January; whether money left before payday may go to a large cost.
+- Not done yet: budgets by payday cycle (last part of the spec). Not checked on a phone.
+
 ## 2026-12-25 — Edit, delete and restore accounts; keyboard
 
 - ACC-002: name, type and opening balance of an account can be corrected (`PUT /v1/accounts/{id}`).

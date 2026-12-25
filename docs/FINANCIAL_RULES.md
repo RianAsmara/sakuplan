@@ -101,6 +101,12 @@ Example: rent 1,000,000 as a bill, allocation for Tempat Tinggal 581,818. After 
 
 Full formulas and examples: `docs/superpowers/specs/2026-12-24-onboarding-plan-design.md`.
 
+- One salary is counted once: as money in hand, or as income of the cycle.
+- An unanswered question never makes money available. Without income, bills or living costs there is no plan, only records.
+- Example of a salary that came early: 24 December, payday 25, 8,400,000 in hand with the December salary in it, bills
+  3,400,000, living 3,400,000 a month. It must last through 24 January: 8,000,000 - 3,400,000 - 3,513,334 - 400,000
+  reserve = 686,666 left. The other 400,000 is older money and is not planned.
+
 ## Things that must hold for any data
 
 - Paying a reserved bill from a liquid account does not change `until_payday`.

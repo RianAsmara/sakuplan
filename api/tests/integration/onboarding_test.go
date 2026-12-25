@@ -190,8 +190,39 @@ func TestPostgresMoneyOnboarding(t *testing.T) {
 		if got := counts(w); got != [4]int{2, 4, 2, 3} {
 			t.Errorf("accounts, bills, goals, budgets: %v", got)
 		}
+		// Before payday the plan holds the same as home: 1,400,000 - 150,000 -
+		// 113,334 living = 1,136,666; reserve 70,000; the goal's 250,000.
+		if preview.First.ExistingGoals != 250_000 || preview.First.Unallocated != 816_666 {
+			t.Errorf("%+v", preview.First)
+		}
 		// 1,400,000 - 150,000 overdue - the goal's 250,000 - 5% of 1,400,000
 		w.wantUntilPayday(930_000)
+	})
+
+	// 1,400,000 in hand on 24 December. Beforehand home holds the buffer of
+	// 500,000: 900,000, of which 113,334 is for living.
+	t.Run("the buffer of the profile cannot be planned away", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		w.user.MinimumBuffer = 500_000
+		if _, err := w.users.UpdateProfile(w.ctx, w.user); err != nil {
+			t.Fatal(err)
+		}
+		svc := service(w, w.budgets)
+		in := application.ApplyOnboardingInput{Answers: answers(w), IdempotencyKey: "onboarding-1"}
+		in.Answers.Reserve, in.Answers.LargeCosts = money(100_000), nil
+		preview, err := svc.Preview(w.ctx, w.user.ID, in.Answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 1,200,000 - 500,000 = 700,000 to save at most.
+		if preview.First.Reserve != 500_000 || preview.First.Unallocated != 786_666 || preview.Full.Reserve != 500_000 || preview.MostSavings != 700_000 {
+			t.Errorf("%+v\n%+v", preview.First, preview.Full)
+		}
+		in.PreviewID = preview.PreviewID
+		if _, err = svc.Apply(w.ctx, w.user.ID, in); err != nil {
+			t.Fatal(err)
+		}
+		w.wantUntilPayday(900_000)
 	})
 
 	t.Run("migration", func(t *testing.T) {

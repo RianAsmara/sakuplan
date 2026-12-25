@@ -1333,12 +1333,14 @@ export interface components {
             payday: number;
             /** @description YYYY-MM-DD within a week of the payday, or empty when the money comes on it. */
             next_income_on?: string;
-            /** @description Counts only when the full cycle starts today. */
+            /** @description The money of a payday today or within a week is in already. */
             income_received?: boolean;
             income_varies?: boolean;
             income?: components["schemas"]["Money"] | null;
             accounts?: components["schemas"]["OnboardingAccount"][] | null;
             bills?: components["schemas"]["OnboardingBill"][] | null;
+            /** @description Some bills are not known yet. The given ones are stored. */
+            bills_unsure?: boolean;
             living?: components["schemas"]["OnboardingLiving"][] | null;
             saving_goal?: components["schemas"]["OnboardingGoal"] | null;
             large_costs?: components["schemas"]["OnboardingCost"][] | null;
@@ -1434,11 +1436,12 @@ export interface components {
             full: components["schemas"]["PlanPart"] | null;
             most_savings: components["schemas"]["Money"];
             most_reserve: components["schemas"]["Money"];
+            least_reserve: components["schemas"]["Money"];
             extra_money: components["schemas"]["Money"];
             one_month: components["schemas"]["Money"];
             bills_on_payday: components["schemas"]["Money"];
             instalments: components["schemas"]["Money"];
-            warnings: ("SHORTFALL_BEFORE_PAYDAY" | "SHORTFALL" | "LARGE_COSTS_POSTPONED" | "EXISTING_GOALS_DO_NOT_FIT" | "INSTALMENTS_HIGH" | "INSTALMENTS_VERY_HIGH" | "FUTURE_INCOME_NOT_COUNTED" | "SAVINGS_LOWERED")[];
+            warnings: ("SHORTFALL_BEFORE_PAYDAY" | "SHORTFALL" | "LARGE_COSTS_POSTPONED" | "EXISTING_GOALS_DO_NOT_FIT" | "INSTALMENTS_HIGH" | "INSTALMENTS_VERY_HIGH" | "FUTURE_INCOME_NOT_COUNTED" | "SAVINGS_LOWERED" | "SALARY_ALREADY_IN")[];
             saving_goal: components["schemas"]["PreviewGoal"] | null;
             replaces: components["schemas"]["ReplacedBudget"][];
             preview_id: string;

@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { saveRefreshToken } from './secureTokens'
 import { useAuthStore } from './store'
@@ -12,6 +12,7 @@ interface RegisterInput {
 }
 
 export function useRegister() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: RegisterInput) => {
       try {
@@ -30,6 +31,8 @@ export function useRegister() {
     onSuccess: async (data) => {
       await saveRefreshToken(data.refresh_token)
       useAuthStore.getState().setSession(data.access_token, data.user)
+      // Known right away, so that a new user goes to the onboarding without seeing Beranda first.
+      queryClient.setQueryData(['me'], data.user)
     },
   })
 }
