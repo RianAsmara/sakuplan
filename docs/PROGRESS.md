@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-26 — A plan that is not complete can be completed
+
+- ONB-004: a plan stored with an answer missing keeps the onboarding open (status `incomplete`), and can be completed with the
+  goals from before (`goal_id`). ONB-002: a cost that looks like a recorded bill gets a warning.
+- Income and living costs are not stored without a budget, so they are asked again.
+- Migration 00010. Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the known issues.
+
 ## 2026-12-26 — Early salary, varying income, money left before payday
 
 - STS-002: a salary recorded up to seven days early begins the new cycle, in Beranda, buffer, goals, notifications and the next

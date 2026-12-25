@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react-native'
 import OnboardingScreen from '../../app/(app)/onboarding'
 import { api } from '../api/client'
 import { answer, failure, renderScreen, settle, texts, valueOf } from '../testing/renderScreen'
-import { emptyDraft, problemOf, toAnswers, toggleCost, togglePerson, COST_PRESETS, type Draft, type Known } from './draft'
+import { emptyDraft, problemOf, similarBill, toAnswers, toggleCost, togglePerson, COST_PRESETS, type Draft, type Known } from './draft'
 
 const mockReplace = jest.fn()
 jest.mock('../api/client', () => ({ api: { get: jest.fn(), post: jest.fn() } }))
@@ -56,6 +56,9 @@ const plan = {
   preview_id: 'p1',
   needs_acknowledgement: false,
 }
+
+const goal = (id: string, name: string, monthly_commitment: number, target_date?: string) =>
+  ({ id, name, monthly_commitment, target_date, target_amount: 6_000_000, status: 'active' }) as Known['goals'][number]
 
 function serve(preview: object | Error = plan, me: object = user) {
   ;(api.get as jest.Mock).mockImplementation(answer({ '/v1/me': me, '/v1/accounts': { data: [] }, '/v1/bills': { data: [] }, '/v1/goals': { data: [] } }))
@@ -138,6 +141,14 @@ it('can be skipped', async () => {
   expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/home')
 })
 
+it('picks up a plan that was not complete', async () => {
+  serve(plan, { ...user, payday: 28, onboarding_status: 'incomplete' })
+  await renderScreen(<OnboardingScreen />)
+  await next()
+  await next()
+  expect(screen.getByLabelText('Tanggal gajian setiap bulan (1 sampai 31)').props.value).toBe('28')
+})
+
 it('is over once it is completed', async () => {
   serve(plan, { ...user, onboarding_status: 'completed' })
   await renderScreen(<OnboardingScreen />)
@@ -166,7 +177,8 @@ it('never calls the rest available while something is open', async () => {
   const shown = texts().join(' ')
   expect(shown).toContain('Belum diisi: belanja pokok.')
   expect(shown).not.toContain('Paling banyak')
-  expect(shown).toContain('Simpan tanpa anggaran')
+  expect(shown).toContain('anggarannya belum dibuat')
+  expect(shown).toContain('Simpan dulu, belum ada anggaran')
 }, 30_000)
 
 it('offers money left before payday, and sets it aside only when asked', async () => {
@@ -208,7 +220,8 @@ it('asks to look again when a figure changed before saving', async () => {
 }, 30_000)
 
 describe('the answers', () => {
-  const known = (today: Date): Known => ({ today, accounts: [{ id: 'a', name: 'Tunai' }], goalNames: ['Motor'] })
+  const known = (today: Date): Known => ({ today, accounts: [{ id: 'a', name: 'Tunai' }], goals: [goal('m', 'Motor', 100_000)] })
+  const bill = { id: 'b', name: 'Listrik', amount: 300_000, due_day: 5, category_id: COST_PRESETS[3].categoryId, active: true } as Parameters<typeof similarBill>[1][number]
   const base: Draft = { ...emptyDraft, paydayText: '25', varies: 'no', income: 5_000_000 }
 
   it('asks whether the money of a payday within a week is in already', () => {
@@ -250,6 +263,36 @@ describe('the answers', () => {
     expect(problemOf(4, { ...base, accounts: [{ id: 'x', name: 'tunai', type: 'cash', balance: 1, spendable: 'yes', zeroConfirmed: false }] }, now)).toContain('dua akun')
     expect(problemOf(4, { ...base, accounts: [{ id: 'x', name: 'BCA', type: 'bank', balance: 0, spendable: 'yes', zeroConfirmed: false }] }, now)).toContain('memang Rp0')
     expect(problemOf(6, { ...base, large: [{ id: 'l', name: 'Mudik', amount: 0, dateText: '01/03/2027' }] }, now)).toContain('Lengkapi')
+  })
+
+  it('continues goals from a plan that was not complete instead of adding them again', () => {
+    const now: Known = {
+      ...known(new Date(2026, 11, 10)),
+      goals: [goal('d', 'Dana darurat', 0, '2027-12-31T00:00:00Z'), goal('s', 'Sekolah', 0, '2027-07-01T00:00:00Z'), goal('k', 'Kamera', 0), goal('m', 'Motor', 100_000)],
+    }
+    const emergency: Draft = { ...base, purpose: 'emergency', savings: 200_000, largeGoalIds: ['d', 's'] }
+    expect(problemOf(0, emergency, now)).toBeNull()
+    expect(problemOf(6, emergency, now)).toBeNull()
+    expect(toAnswers(emergency, now)).toMatchObject({
+      saving_goal: { goal_id: 'd' },
+      savings: 200_000,
+      large_costs: [{ goal_id: 's', date: '2027-07-01' }], // never the goal that is saved for already
+    })
+    const saving: Draft = { ...base, purpose: 'saving' }
+    expect(problemOf(0, saving, now)).toContain('Pilih target')
+    expect(problemOf(0, { ...saving, goalId: 'k' }, now)).toBeNull()
+    expect(toAnswers({ ...saving, goalId: 'k', savings: 1 }, now)).toMatchObject({ saving_goal: { goal_id: 'k' }, savings: 1, large_costs: [] })
+    expect(problemOf(0, { ...saving, goalId: 'new', goalName: 'motor', goalTarget: 1 }, now)).toContain('sudah punya target')
+  })
+
+  it('recognises a cost that is a bill already', () => {
+    const cost = { id: 'c', name: 'Listrik dan air', categoryId: bill.category_id, amount: 250_000, fixed: true, due: { dayText: '5' } }
+    expect(similarBill(cost, [bill])).toBe(bill)
+    expect(similarBill({ ...cost, due: { dayText: '6' } }, [bill])).toBeUndefined()
+    expect(similarBill({ ...cost, fixed: false, amount: 300_000 }, [bill])).toBe(bill)
+    expect(similarBill({ ...cost, categoryId: 'other', name: ' listrik ' }, [bill])).toBe(bill)
+    expect(similarBill({ ...cost, categoryId: 'other' }, [bill])).toBeUndefined()
+    expect(similarBill(cost, [{ ...bill, active: false }])).toBeUndefined()
   })
 
   it('drops the costs of someone who is no longer paid for, but not what was typed', () => {

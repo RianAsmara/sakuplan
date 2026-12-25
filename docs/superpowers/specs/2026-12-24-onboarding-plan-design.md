@@ -139,7 +139,7 @@ Four people on 2,602,441 with bills 1,150,000, living 2,300,000 and the same sch
 
 ## Storage
 
-- `users.onboarding_status`: pending, skipped, completed, with a timestamp. Existing users become `skipped`.
+- `users.onboarding_status`: pending, skipped, incomplete (stored without a budget, can be completed), completed, with a timestamp. Existing users become `skipped`.
 - New default expense categories: Anak, Keluarga, Cicilan. In recommendations all three have weight 0.
 - Answers themselves are not stored, nor logged, nor sent to the AI provider.
 

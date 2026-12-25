@@ -86,7 +86,7 @@ export default function MoreScreen() {
             {user && user.onboarding_status !== 'completed' ? (
               <NavRow
                 icon={<BudgetIcon size={24} />}
-                label="Buat rencana pertama"
+                label={user.onboarding_status === 'incomplete' ? 'Lengkapi rencana pertama' : 'Buat rencana pertama'}
                 onPress={() => router.push('/(app)/onboarding')}
               />
             ) : null}

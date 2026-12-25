@@ -139,6 +139,77 @@ func TestPostgresMoneyOnboarding(t *testing.T) {
 		}
 	})
 
+	t.Run("completed later, it is the same plan", func(t *testing.T) {
+		w := newMoneyWorld(t, store, now)
+		svc := service(w, w.budgets)
+		apply := func(a application.OnboardingAnswers, key string) (domain.User, error) {
+			t.Helper()
+			preview, err := svc.Preview(w.ctx, w.user.ID, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return svc.Apply(w.ctx, w.user.ID, application.ApplyOnboardingInput{Answers: a, PreviewID: preview.PreviewID, IdempotencyKey: key})
+		}
+		first := answers(w)
+		first.Living, first.SavingGoal.TargetAmount = nil, money(6_800_000)
+		preview, err := svc.Preview(w.ctx, w.user.ID, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := application.ApplyOnboardingInput{Answers: first, PreviewID: preview.PreviewID, IdempotencyKey: "first-answers"}
+		for range 2 { // a retry changes nothing
+			if user, applyErr := svc.Apply(w.ctx, w.user.ID, request); applyErr != nil || user.Onboarding.Status != domain.OnboardingIncomplete {
+				t.Fatalf("%+v, %v", user.Onboarding, applyErr)
+			}
+		}
+		request.AcknowledgeShortfall = true
+		if _, err = svc.Apply(w.ctx, w.user.ID, request); !errors.Is(err, domain.ErrIdempotencyConflict) {
+			t.Errorf("another request with the same key: %v", err)
+		}
+		if got := counts(w); got != [4]int{2, 3, 2, 0} {
+			t.Fatalf("accounts, bills, goals, budgets: %v", got)
+		}
+		ids := map[string]string{}
+		goals, err := w.goals.List(w.ctx, w.user.ID, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range goals {
+			ids[g.Name] = g.ID
+		}
+
+		again := answers(w)
+		again.Accounts, again.Bills = nil, []application.OnboardingBill{}
+		if _, err = svc.Preview(w.ctx, w.user.ID, again); !errors.Is(err, domain.ErrConflict) {
+			t.Errorf("a second goal of the same name: %v", err)
+		}
+		again.SavingGoal = &application.OnboardingGoal{GoalID: ids["Dana darurat"]}
+		again.LargeCosts = []application.OnboardingCost{{GoalID: ids["Dana darurat"]}}
+		if _, err = svc.Preview(w.ctx, w.user.ID, again); !errors.Is(err, domain.ErrConflict) {
+			t.Errorf("one goal used twice: %v", err)
+		}
+		again.LargeCosts = []application.OnboardingCost{{GoalID: ids["Sekolah"]}}
+		other := newMoneyWorld(t, store, now)
+		if _, err = svc.Preview(w.ctx, other.user.ID, application.OnboardingAnswers{Payday: 25, SavingGoal: again.SavingGoal}); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("the goal of someone else: %v", err)
+		}
+		user, err := apply(again, "second-answers")
+		if err != nil || user.Onboarding.Status != domain.OnboardingCompleted {
+			t.Fatalf("%+v, %v", user.Onboarding, err)
+		}
+		if got := counts(w); got != [4]int{2, 3, 2, 2} {
+			t.Errorf("accounts, bills, goals, budgets: %v", got)
+		}
+		// The figures of "home shows what the plan says".
+		w.wantUntilPayday(1_400_000 - 70_000)
+		w.now = now.AddDate(0, 0, 1)
+		w.clock.now = w.now
+		w.income(8_000_000)
+		if got := w.wantUntilPayday(4_871_428); got.RemainingSavingsCommitment != 728_572 {
+			t.Errorf("%+v", got)
+		}
+	})
+
 	t.Run("a failure at the last step stores nothing", func(t *testing.T) {
 		w := newMoneyWorld(t, store, now)
 		svc := service(w, &failingBudgets{BudgetRepository: w.budgets, left: 1})
@@ -306,8 +377,16 @@ func TestPostgresMoneyOnboarding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		later, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "00010_onboarding_incomplete.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		up, down, _ := strings.Cut(string(raw), "-- +goose Down")
-		for _, sql := range []string{down, up} {
+		laterUp, laterDown, _ := strings.Cut(string(later), "-- +goose Down")
+		if _, err = pool.Exec(w.ctx, `UPDATE users SET onboarding_status='incomplete' WHERE id=$1`, w.user.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, sql := range []string{laterDown, down, up, laterUp} {
 			if _, err = pool.Exec(w.ctx, sql); err != nil {
 				t.Fatal(err)
 			}

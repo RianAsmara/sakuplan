@@ -19,20 +19,25 @@ import {
   SecondaryButton,
   SectionHeading,
 } from '../components/primitives'
+import { ErrorBanner } from '../components/ErrorBanner'
 import { RupiahInput } from '../components/RupiahInput'
 import { TextField } from '../components/TextField'
-import { formatDateID } from '../format/date'
+import { formatDateID, fromDateOnly } from '../format/date'
 import { formatDateInput } from '../format/dateInput'
 import { formatRupiah } from '../format/money'
 import { nextPayday } from '../profile/nextPayday'
 import {
+  continuedGoal,
   COST_PRESETS,
   INSTALMENT_CATEGORY,
   isPayday,
   nearPayday,
   newId,
+  openCosts,
+  openGoals,
   payers,
   paydayOf,
+  similarBill,
   toggleCost,
   togglePerson,
   type AccountRow,
@@ -129,16 +134,30 @@ const PURPOSES: { value: Purpose; label: string }[] = [
   { value: 'debt', label: 'Melunasi utang' },
 ]
 
-export function PurposeStep({ draft, change }: StepProps) {
+export function PurposeStep({ draft, change, known }: StepProps) {
+  const open = openGoals(known)
+  const continued = continuedGoal(draft, known)
   return (
     <YStack gap="$5">
       <Choices id="purpose" label="Pilih satu, atau lanjut kalau belum yakin" options={PURPOSES} value={draft.purpose} onChange={(purpose) => change({ purpose })} />
-      {draft.purpose === 'saving' ? (
+      {draft.purpose === 'saving' && open.length > 0 ? (
+        <Choices
+          id="goal-id"
+          label="Target yang mana?"
+          options={[...open.map((goal) => ({ value: goal.id, label: goal.name })), { value: 'new', label: 'Target baru' }]}
+          value={draft.goalId}
+          onChange={(goalId) => change({ goalId })}
+        />
+      ) : null}
+      {continued ? (
+        <Body>{`${continued.name} sudah tercatat, targetnya ${formatRupiah(continued.target_amount)}. Jumlah yang disisihkan bisa kamu isi di akhir.`}</Body>
+      ) : null}
+      {draft.purpose === 'saving' && !continued && (open.length === 0 || draft.goalId === 'new') ? (
         <Field id="goal-name" label="Menabung untuk apa?">
           <TextField id="goal-name" value={draft.goalName} onChangeText={(goalName) => change({ goalName })} maxLength={100} placeholder="Contoh: Motor" />
         </Field>
       ) : null}
-      {draft.purpose === 'saving' || draft.purpose === 'emergency' ? (
+      {!continued && (draft.purpose === 'emergency' || (draft.purpose === 'saving' && (open.length === 0 || draft.goalId === 'new'))) ? (
         <>
           <Field
             id="goal-target"
@@ -331,7 +350,7 @@ export function CostsStep({ draft, change, known, bills }: StepProps & { bills: 
           </Body>
           {bills.map((bill) => (
             <LedgerRow key={bill.id}>
-              <Body flex={1}>{bill.name}</Body>
+              <Body flex={1}>{`${bill.name}, tanggal ${bill.due_day}`}</Body>
               <Amount>{formatRupiah(bill.amount)}</Amount>
             </LedgerRow>
           ))}
@@ -345,6 +364,7 @@ export function CostsStep({ draft, change, known, bills }: StepProps & { bills: 
           <Field id={`${cost.id}-amount`} label="Jumlah setiap bulan (Rp)">
             <RupiahInput id={`${cost.id}-amount`} value={cost.amount} onChangeValue={(amount) => update(cost.id, { amount })} />
           </Field>
+          <SameBill cost={cost} bills={bills} />
           <Choices
             id={`${cost.id}-fixed`}
             label="Dibayar di tanggal tertentu setiap bulan?"
@@ -374,6 +394,16 @@ export function CostsStep({ draft, change, known, bills }: StepProps & { bills: 
   )
 }
 
+function SameBill({ cost, bills }: { cost: CostRow; bills: components['schemas']['Bill'][] }) {
+  const bill = similarBill(cost, bills)
+  if (!bill) return null
+  return (
+    <ErrorBanner>
+      {`Mirip dengan tagihan ${bill.name} yang sudah tercatat: ${formatRupiah(bill.amount)}, tanggal ${bill.due_day}. Kalau sama, hapus yang ini supaya tidak dihitung dua kali.`}
+    </ErrorBanner>
+  )
+}
+
 function CustomCost({ cost, update }: { cost: CostRow; update: (patch: Partial<CostRow>) => void }) {
   const categories = useCategories('expense')
   return (
@@ -400,12 +430,27 @@ function CustomCost({ cost, update }: { cost: CostRow; update: (patch: Partial<C
 
 const LARGE_EXAMPLES = ['Masuk sekolah', 'Mudik', 'Pajak kendaraan', 'Servis kendaraan']
 
-export function LargeCostsStep({ draft, change }: StepProps) {
+export function LargeCostsStep({ draft, change, known }: StepProps) {
+  const before = openCosts(draft, known)
   const update = (id: string, patch: Partial<LargeRow>) => change({ large: replaceRow(draft.large, id, patch) })
   const add = (name: string) => change({ large: [...draft.large, { id: newId(), name, amount: 0, dateText: '' }] })
   const left = LARGE_EXAMPLES.filter((name) => !draft.large.some((cost) => cost.name === name))
   return (
     <YStack gap="$5">
+      {before.length > 0 ? (
+        <YStack gap="$2">
+          <Body fontWeight="600">Sudah tercatat, tetapi belum disisihkan</Body>
+          <Ticks
+            options={before.map((goal) => ({
+              value: goal.id,
+              label: `${goal.name}, ${formatRupiah(goal.target_amount)}, ${formatDateID(fromDateOnly(goal.target_date!).toISOString())}`,
+            }))}
+            selected={draft.largeGoalIds}
+            onToggle={(id) => change({ largeGoalIds: draft.largeGoalIds.includes(id) ? draft.largeGoalIds.filter((other) => other !== id) : [...draft.largeGoalIds, id] })}
+          />
+          <Meta>Pilih yang mau dicicil setiap gajian. Yang tidak dipilih tidak masuk rencana.</Meta>
+        </YStack>
+      ) : null}
       {draft.large.map((cost) => (
         <Entry key={cost.id} title={cost.name.trim() || 'Biaya baru'} onRemove={() => change({ large: draft.large.filter((other) => other.id !== cost.id) })}>
           <Field id={`${cost.id}-name`} label="Untuk apa?">

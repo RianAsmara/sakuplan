@@ -750,7 +750,7 @@ func (s *Store) ListGoals(ctx context.Context, u string, active bool) ([]domain.
 	return out, rows.Err()
 }
 func (s *Store) UpdateGoal(ctx context.Context, g domain.SavingGoal) (domain.SavingGoal, error) {
-	_, err := s.db(ctx).Exec(ctx, `UPDATE saving_goals SET name=$3,target_amount=$4,target_date=NULLIF($5::text,'')::date,monthly_commitment=$6,priority=$7,status=$8,updated_at=$9 WHERE id=$1 AND user_id=$2`, g.ID, g.UserID, g.Name, g.TargetAmount, nullableDate(g.TargetDate), g.MonthlyCommitment, g.Priority, g.Status, g.UpdatedAt)
+	_, err := s.db(ctx).Exec(ctx, `UPDATE saving_goals SET name=$3,target_amount=$4,target_date=NULLIF($5::text,'')::date,monthly_commitment=$6,priority=$7,status=$8,updated_at=$9,commitment_starts_on=$10::date WHERE id=$1 AND user_id=$2`, g.ID, g.UserID, g.Name, g.TargetAmount, nullableDate(g.TargetDate), g.MonthlyCommitment, g.Priority, g.Status, g.UpdatedAt, g.CommitmentStartsOn)
 	return g, mapError(err)
 }
 func (s *Store) AddGoalContribution(ctx context.Context, c domain.GoalContribution) (domain.GoalContribution, error) {

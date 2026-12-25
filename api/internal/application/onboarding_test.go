@@ -494,7 +494,7 @@ func TestOnboardingIncompleteStoresRecordsWithoutABudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	user, err := f.svc.Apply(ctx, "u1", application.ApplyOnboardingInput{Answers: answers, PreviewID: preview.PreviewID, IdempotencyKey: "first-request"})
-	if err != nil || user.Onboarding.Status != domain.OnboardingCompleted || len(f.budgets.ByID) != 0 || len(f.bills.Items) != 3 || len(f.accounts.ByID) != 1 {
+	if err != nil || user.Onboarding.Status != domain.OnboardingIncomplete || len(f.budgets.ByID) != 0 || len(f.bills.Items) != 3 || len(f.accounts.ByID) != 1 {
 		t.Fatalf("%v, %+v, %d budgets, %d bills", err, user.Onboarding, len(f.budgets.ByID), len(f.bills.Items))
 	}
 	for _, g := range f.goals.Items {

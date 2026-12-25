@@ -25,9 +25,11 @@ const (
 type OnboardingStatus string
 
 const (
-	OnboardingPending   OnboardingStatus = "pending"
-	OnboardingSkipped   OnboardingStatus = "skipped"
-	OnboardingCompleted OnboardingStatus = "completed"
+	OnboardingPending OnboardingStatus = "pending"
+	OnboardingSkipped OnboardingStatus = "skipped"
+	// OnboardingIncomplete is a plan stored without a budget: an answer is missing.
+	OnboardingIncomplete OnboardingStatus = "incomplete"
+	OnboardingCompleted  OnboardingStatus = "completed"
 )
 
 type User struct {

@@ -41,6 +41,12 @@ export default function OnboardingScreen() {
   const [draft, setDraft] = useState<Draft>(emptyDraft)
   const [step, setStep] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
+  // The payday of a plan that was not complete is known already.
+  const [prefilled, setPrefilled] = useState(false)
+  if (!prefilled && user.data) {
+    setPrefilled(true)
+    if (user.data.onboarding_status === 'incomplete') setDraft((previous) => ({ ...previous, paydayText: String(user.data.payday) }))
+  }
   const change = (patch: Partial<Draft>) => {
     setProblem(null)
     setDraft((previous) => ({ ...previous, ...patch }))
@@ -77,7 +83,7 @@ export default function OnboardingScreen() {
     )
   }
 
-  const known: Known = { today, accounts: accounts.data, goalNames: goals.data.map((goal) => goal.name) }
+  const known: Known = { today, accounts: accounts.data, goals: goals.data }
   const props = { draft, change, known }
   const done = () => router.replace(HOME)
 
@@ -114,7 +120,7 @@ export default function OnboardingScreen() {
       {step === 2 ? <PaydayStep {...props} /> : null}
       {step === 3 ? <IncomeStep {...props} /> : null}
       {step === 4 ? <MoneyStep {...props} /> : null}
-      {step === 5 ? <CostsStep {...props} bills={bills.data} /> : null}
+      {step === 5 ? <CostsStep {...props} bills={bills.data.filter((bill) => bill.active)} /> : null}
       {step === 6 ? <LargeCostsStep {...props} /> : null}
       {step === STEP_COUNT ? <PlanResult draft={draft} answers={toAnswers(draft, known)} change={change} onEdit={goTo} onDone={done} /> : null}
 

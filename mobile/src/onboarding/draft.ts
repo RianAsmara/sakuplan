@@ -4,6 +4,8 @@ import { daysBetween, fromDateOnly, toDateOnly } from '../format/date'
 import { parseDateInput } from '../format/dateInput'
 import { nextPayday } from '../profile/nextPayday'
 
+type Goal = components['schemas']['Goal']
+type Bill = components['schemas']['Bill']
 export type Answers = components['schemas']['OnboardingAnswers']
 type AccountType = components['schemas']['AccountType']
 
@@ -41,6 +43,8 @@ export interface LargeRow {
 /** Everything typed so far. It lives in memory only, until the plan is saved. */
 export interface Draft {
   purpose?: Purpose
+  /** Continue this goal, which asks for nothing yet, or 'new'. */
+  goalId?: string
   goalName: string
   goalTarget: number
   goalDateText: string
@@ -57,6 +61,8 @@ export interface Draft {
   accounts: AccountRow[]
   costs: CostRow[]
   large: LargeRow[]
+  /** Goals from before, with a date, to set money aside for. */
+  largeGoalIds: string[]
   savings: number
   reserve: number | null
   /** Set money left before the payday aside for large costs that are not covered. */
@@ -76,6 +82,7 @@ export const emptyDraft: Draft = {
   accounts: [],
   costs: [],
   large: [],
+  largeGoalIds: [],
   savings: 0,
   reserve: null,
   useLeftover: false,
@@ -138,7 +145,31 @@ export function togglePerson(draft: Draft, person: Person): Draft {
 export interface Known {
   today: Date
   accounts: { id: string; name: string }[]
-  goalNames: string[]
+  goals: Goal[]
+}
+
+/** Goals that ask for nothing yet, such as those of a plan that was not complete. */
+export const openGoals = (known: Known) => known.goals.filter((goal) => goal.status === 'active' && goal.monthly_commitment === 0)
+
+/** The goal from before that the plan saves for, if any. */
+export function continuedGoal(draft: Draft, known: Known): Goal | undefined {
+  if (draft.purpose === 'emergency') return openGoals(known).find((goal) => same(goal.name, goalNameOf(draft)))
+  return draft.purpose === 'saving' ? openGoals(known).find((goal) => goal.id === draft.goalId) : undefined
+}
+
+/** Goals from before that can be treated as a large cost: they have a date to come. */
+export const openCosts = (draft: Draft, known: Known) =>
+  openGoals(known).filter((goal) => goal.target_date && goal.target_date.slice(0, 10) >= toDateOnly(known.today) && goal.id !== continuedGoal(draft, known)?.id)
+
+/** A bill from before that a cost may repeat. Counted twice, it would be reserved twice. */
+export function similarBill(cost: CostRow, bills: Bill[]): Bill | undefined {
+  if (cost.amount === 0) return undefined
+  return bills.find(
+    (bill) =>
+      bill.active &&
+      (same(bill.name, cost.name) ||
+        (bill.category_id === cost.categoryId && (bill.amount === cost.amount || (cost.fixed && String(bill.due_day) === cost.due.dayText)))),
+  )
 }
 
 /** 1, the calendar month, when the user has no payday. */
@@ -177,9 +208,14 @@ export function problemOf(step: number, draft: Draft, known: Known): string | nu
   const today = toDateOnly(known.today)
   if (step === 0) {
     if (draft.purpose !== 'saving' && draft.purpose !== 'emergency') return null
+    if (continuedGoal(draft, known)) return null
     const name = goalNameOf(draft)
+    if (draft.purpose === 'saving' && openGoals(known).length > 0 && !draft.goalId) return 'Pilih target yang sudah ada, atau target baru.'
     if (!name) return 'Beri nama tabunganmu, misalnya "Motor".'
-    if (known.goalNames.some((other) => same(other, name))) return `Kamu sudah punya target bernama ${name}. Pakai nama lain.`
+    if (known.goals.some((other) => same(other.name, name)))
+      return draft.purpose === 'emergency'
+        ? 'Target Dana darurat sudah tercatat dan ikut dihitung. Pilih tujuan lain.'
+        : `Kamu sudah punya target bernama ${name}. Pakai nama lain.`
     if (draft.purpose === 'saving' && draft.goalTarget === 0) return 'Isi jumlah yang ingin dikumpulkan.'
     const date = parseDateInput(draft.goalDateText)
     if (draft.goalDateText !== '' && (!date || date <= today)) return 'Isi tanggal setelah hari ini, misalnya 31/12/2027.'
@@ -222,7 +258,7 @@ export function problemOf(step: number, draft: Draft, known: Known): string | nu
       if (cost.name.trim() === '' || cost.amount === 0 || !date || date < today)
         return 'Lengkapi nama, jumlah, dan tanggal setiap biaya, atau hapus barisnya.'
     }
-    const twice = repeated([...known.goalNames, goalNameOf(draft), ...draft.large.map((cost) => cost.name)].filter(Boolean))
+    const twice = repeated([...known.goals.map((goal) => goal.name), continuedGoal(draft, known) ? '' : goalNameOf(draft), ...draft.large.map((cost) => cost.name)].filter(Boolean))
     if (twice) return `Nama ${twice.trim()} sudah dipakai. Pakai nama lain.`
   }
   return null
@@ -253,6 +289,7 @@ export function toAnswers(draft: Draft, known: Known): Answers {
   const living = draft.costs.filter((cost) => !cost.fixed)
   const bills = draft.costs.filter((cost) => cost.fixed)
   const goal = goalNameOf(draft)
+  const continued = continuedGoal(draft, known)
   return {
     payday,
     next_income_on: !received && draft.incomeOn === 'other' ? (incomeDate(draft, known.today) ?? '') : '',
@@ -282,19 +319,26 @@ export function toAnswers(draft: Draft, known: Known): Answers {
       living.length === 0 || living.some((cost) => cost.amount === 0)
         ? null
         : living.map((cost) => ({ name: cost.name.trim(), category_id: cost.categoryId ?? '', amount: cost.amount })),
-    saving_goal: goal
+    saving_goal: continued
+      ? { goal_id: continued.id, name: continued.name }
+      : goal
       ? {
           name: goal,
           target_amount: draft.goalTarget > 0 ? draft.goalTarget : null,
           target_date: parseDateInput(draft.goalDateText) ?? '',
         }
       : null,
-    large_costs: draft.large.map((cost) => ({
-      name: cost.name.trim(),
-      amount: cost.amount,
-      date: parseDateInput(cost.dateText) ?? '',
-    })),
-    savings: goal ? draft.savings : 0,
+    large_costs: [
+      ...openCosts(draft, known)
+        .filter((cost) => draft.largeGoalIds.includes(cost.id))
+        .map((cost) => ({ goal_id: cost.id, name: cost.name, amount: cost.target_amount, date: cost.target_date!.slice(0, 10) })),
+      ...draft.large.map((cost) => ({
+        name: cost.name.trim(),
+        amount: cost.amount,
+        date: parseDateInput(cost.dateText) ?? '',
+      })),
+    ],
+    savings: continued || goal ? draft.savings : 0,
     reserve: draft.reserve,
     use_leftover: draft.useLeftover,
   }

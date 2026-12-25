@@ -88,14 +88,19 @@ type OnboardingLiving struct {
 }
 
 type OnboardingGoal struct {
-	Name string `json:"name"`
+	// GoalID continues a goal that has no commitment yet. Its name, what is
+	// still missing and its date then come from the record.
+	GoalID string `json:"goal_id,omitempty"`
+	Name   string `json:"name"`
 	// TargetAmount may be null: one month of bills and living costs.
 	TargetAmount *domain.Money `json:"target_amount"`
 	TargetDate   string        `json:"target_date"`
 }
 
 type OnboardingCost struct {
-	Name string `json:"name"`
+	// GoalID is as in OnboardingGoal.
+	GoalID string `json:"goal_id,omitempty"`
+	Name   string `json:"name"`
 	// Amount is what is still missing.
 	Amount domain.Money `json:"amount"`
 	Date   string       `json:"date"`
@@ -155,6 +160,10 @@ func (s *OnboardingService) Preview(ctx context.Context, userID string, answers 
 }
 
 func (s *OnboardingService) preview(ctx context.Context, user domain.User, answers OnboardingAnswers) (OnboardingPreview, error) {
+	answers, err := s.withKnownGoals(ctx, user, answers)
+	if err != nil {
+		return OnboardingPreview{}, err
+	}
 	facts, err := s.facts(ctx, user, answers)
 	if err != nil {
 		return OnboardingPreview{}, err
@@ -183,6 +192,56 @@ func (s *OnboardingService) preview(ctx context.Context, user domain.User, answe
 	}
 	out.PreviewID, err = canonicalHash(out)
 	return out, err
+}
+
+// withKnownGoals fills in the goals that are continued. Only an active goal that
+// asks for nothing yet can be: the others are in the plan already.
+func (s *OnboardingService) withKnownGoals(ctx context.Context, user domain.User, in OnboardingAnswers) (OnboardingAnswers, error) {
+	now, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return in, err
+	}
+	seen := map[string]bool{}
+	find := func(id string) (domain.SavingGoal, domain.Money, error) {
+		g, getErr := s.goals.Get(ctx, user.ID, id)
+		if getErr != nil {
+			return g, 0, getErr
+		}
+		saved, getErr := s.goals.ContributedTotal(ctx, user.ID, id)
+		if getErr != nil {
+			return g, 0, getErr
+		}
+		if seen[id] || g.Status != domain.GoalActive || g.MonthlyCommitment != 0 || saved >= g.TargetAmount {
+			return g, 0, domain.ErrConflict
+		}
+		seen[id] = true
+		return g, g.TargetAmount - saved, nil
+	}
+	if in.SavingGoal != nil && in.SavingGoal.GoalID != "" {
+		g, missing, findErr := find(in.SavingGoal.GoalID)
+		if findErr != nil {
+			return in, findErr
+		}
+		in.SavingGoal = &OnboardingGoal{GoalID: g.ID, Name: g.Name, TargetAmount: &missing}
+		if date := g.TargetDate.Format(time.DateOnly); !g.TargetDate.IsZero() {
+			// A date that has passed says nothing about the pace any more.
+			if _, dateErr := planDate(date, domain.CalendarDate(now), maxCostDays); dateErr == nil {
+				in.SavingGoal.TargetDate = date
+			}
+		}
+	}
+	in.LargeCosts = slices.Clone(in.LargeCosts)
+	for i, c := range in.LargeCosts {
+		if c.GoalID == "" {
+			continue
+		}
+		g, missing, findErr := find(c.GoalID)
+		if findErr != nil {
+			return in, findErr
+		}
+		in.LargeCosts[i] = OnboardingCost{GoalID: g.ID, Name: g.Name, Amount: missing, Date: g.TargetDate.Format(time.DateOnly)}
+	}
+	return in, nil
 }
 
 func previewGoal(g OnboardingGoal, plan OnboardingPlan, facts planFacts) (*PreviewGoal, error) {
@@ -343,12 +402,12 @@ func (s *OnboardingService) goalFacts(ctx context.Context, userID string, in Onb
 			return domain.ErrInvalidInput
 		}
 	}
-	add := func(name string) error {
+	add := func(name, goalID string) error {
 		key := strings.ToLower(strings.TrimSpace(name))
 		if !planName(name) {
 			return domain.ErrInvalidInput
 		}
-		if names[key] {
+		if names[key] && goalID == "" {
 			return domain.ErrConflict
 		}
 		names[key] = true
@@ -363,7 +422,7 @@ func (s *OnboardingService) goalFacts(ctx context.Context, userID string, in Onb
 				return err
 			}
 		}
-		if err = add(g.Name); err != nil {
+		if err = add(g.Name, g.GoalID); err != nil {
 			return err
 		}
 	}
@@ -372,7 +431,7 @@ func (s *OnboardingService) goalFacts(ctx context.Context, userID string, in Onb
 		if dateErr != nil || !planAmount(c.Amount, 1) {
 			return domain.ErrInvalidInput
 		}
-		if err = add(c.Name); err != nil {
+		if err = add(c.Name, c.GoalID); err != nil {
 			return err
 		}
 		f.costs = append(f.costs, planCost{name: strings.TrimSpace(c.Name), amount: c.Amount, due: due})
@@ -416,7 +475,8 @@ func (s *OnboardingService) Skip(ctx context.Context, userID string) (domain.Use
 // when a shortfall or a replaced budget was not confirmed, and when the
 // onboarding was completed before.
 //
-// A plan that is not complete stores the records and makes no budget.
+// A plan that is not complete stores the records and makes no budget. It leaves
+// the onboarding open, to be completed with what was stored.
 func (s *OnboardingService) Apply(ctx context.Context, userID string, in ApplyOnboardingInput) (domain.User, error) {
 	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
 	if !validIdempotencyKey(in.IdempotencyKey) {
@@ -433,7 +493,7 @@ func (s *OnboardingService) Apply(ctx context.Context, userID string, in ApplyOn
 		if err != nil {
 			return err
 		}
-		if done := user.Onboarding; done.Status == domain.OnboardingCompleted {
+		if done := user.Onboarding; done.Status == domain.OnboardingCompleted || (done.Status == domain.OnboardingIncomplete && done.Key == in.IdempotencyKey) {
 			switch {
 			case done.Key != in.IdempotencyKey:
 				return domain.ErrConflict
@@ -450,14 +510,22 @@ func (s *OnboardingService) Apply(ctx context.Context, userID string, in ApplyOn
 		if preview.PreviewID != in.PreviewID || (preview.NeedsOK && !in.AcknowledgeShortfall) || (len(preview.Replaces) > 0 && !in.ReplaceBudgets) {
 			return domain.ErrConflict
 		}
-		if err = s.store(txctx, &user, in.Answers, preview); err != nil {
+		answers, err := s.withKnownGoals(txctx, user, in.Answers)
+		if err != nil {
+			return err
+		}
+		if err = s.store(txctx, &user, answers, preview); err != nil {
 			return err
 		}
 		now := s.clock.Now()
-		if err = s.users.SetOnboarding(txctx, userID, domain.OnboardingState{Status: domain.OnboardingCompleted, Key: in.IdempotencyKey, RequestHash: hash}, now); err != nil {
+		status, action := domain.OnboardingCompleted, "onboarding.completed"
+		if len(preview.Missing) > 0 {
+			status, action = domain.OnboardingIncomplete, "onboarding.stored_incomplete"
+		}
+		if err = s.users.SetOnboarding(txctx, userID, domain.OnboardingState{Status: status, Key: in.IdempotencyKey, RequestHash: hash}, now); err != nil {
 			return err
 		}
-		actions := []string{"onboarding.completed"}
+		actions := []string{action}
 		if preview.NeedsOK {
 			actions = append(actions, "budget.shortfall_acknowledged")
 		}
@@ -556,7 +624,7 @@ func (s *OnboardingService) storeGoals(ctx context.Context, user domain.User, in
 			}
 			goal.TargetDate = date
 		}
-		if _, err := s.newGoal.Create(ctx, user, goal); err != nil {
+		if err := s.storeGoal(ctx, user, in.SavingGoal.GoalID, goal); err != nil {
 			return err
 		}
 	}
@@ -582,9 +650,32 @@ func (s *OnboardingService) storeGoals(ctx context.Context, user domain.User, in
 		if date.Before(starts) {
 			starts = time.Time{} // today
 		}
-		if _, err = s.newGoal.Create(ctx, user, domain.SavingGoal{Name: name, TargetAmount: c.Amount, TargetDate: date, MonthlyCommitment: perCycle[name], CommitmentStartsOn: starts}); err != nil {
+		if err = s.storeGoal(ctx, user, c.GoalID, domain.SavingGoal{Name: name, TargetAmount: c.Amount, TargetDate: date, MonthlyCommitment: perCycle[name], CommitmentStartsOn: starts}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// storeGoal adds a goal, or gives the one that is continued its commitment. The
+// target and the date of that one stay.
+func (s *OnboardingService) storeGoal(ctx context.Context, user domain.User, id string, planned domain.SavingGoal) error {
+	if id == "" {
+		_, err := s.newGoal.Create(ctx, user, planned)
+		return err
+	}
+	now, err := inUserTimezone(user, s.clock.Now())
+	if err != nil {
+		return err
+	}
+	g, err := s.goals.Get(ctx, user.ID, id)
+	if err != nil {
+		return err
+	}
+	if planned.CommitmentStartsOn.IsZero() {
+		planned.CommitmentStartsOn = now
+	}
+	g.MonthlyCommitment, g.CommitmentStartsOn, g.UpdatedAt = planned.MonthlyCommitment, domain.CalendarDate(planned.CommitmentStartsOn), now
+	_, err = s.goals.Update(ctx, g)
+	return err
 }

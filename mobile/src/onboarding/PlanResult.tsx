@@ -79,6 +79,7 @@ export function PlanResult({
 
   const busy = apply.isPending || preview.isFetching
   const { full, first } = plan
+  const SaveButton = full ? PrimaryButton : SecondaryButton
   const save = () => {
     if (!busy) apply.mutate({ answers, previewId: plan.preview_id }, { onSuccess: onDone })
   }
@@ -120,12 +121,18 @@ export function PlanResult({
               : 'Rencana belum tersimpan. Coba lagi.'}
           </ErrorBanner>
         ) : null}
-        <PrimaryButton disabled={busy} opacity={busy ? 0.5 : 1} accessibilityState={{ disabled: busy }} onPress={save}>
-          <ButtonLabel color="$putih">
-            {apply.isPending ? 'Menyimpan...' : !full ? 'Simpan tanpa anggaran' : plan.needs_acknowledgement ? 'Saya paham, simpan' : 'Simpan dan pakai rencana ini'}
+        {full ? null : (
+          <>
+            <Body fontWeight="600">Kalau disimpan sekarang, anggarannya belum dibuat dan target belum disisihkan.</Body>
+            <Body>Akun, tagihan, dan target yang sudah kamu isi tetap tersimpan. Pemasukan dan belanja pokok tidak, jadi nanti diisi lagi. Lanjutkan kapan saja di Lainnya, Lengkapi rencana pertama.</Body>
+          </>
+        )}
+        <SaveButton disabled={busy} opacity={busy ? 0.5 : 1} accessibilityState={{ disabled: busy }} onPress={save}>
+          <ButtonLabel color={full ? '$putih' : '$terjagaTua'}>
+            {apply.isPending ? 'Menyimpan...' : !full ? 'Simpan dulu, belum ada anggaran' : plan.needs_acknowledgement ? 'Saya paham, simpan' : 'Simpan dan pakai rencana ini'}
           </ButtonLabel>
-        </PrimaryButton>
-        <Meta>Yang disimpan: akun, tagihan, target, tanggal gajian, dan anggaran. Semuanya bisa diubah nanti.</Meta>
+        </SaveButton>
+        {full ? <Meta>Yang disimpan: akun, tagihan, target, tanggal gajian, dan anggaran. Semuanya bisa diubah nanti.</Meta> : null}
       </YStack>
     </YStack>
   )
@@ -161,9 +168,9 @@ function Incomplete({ plan, draft, onEdit }: { plan: Preview; draft: Draft; onEd
       <Body>
         {`Belum diisi: ${missing.map(({ label }) => label).join(', ')}.${unsure.length > 0 ? ` Masih kosong: ${unsure.join(', ')}.` : ''} Karena itu sisa uangmu belum bisa dihitung.`}
       </Body>
-      <SecondaryButton onPress={() => onEdit(missing[0].step)}>
-        <ButtonLabel color="$terjagaTua">Lengkapi sekarang</ButtonLabel>
-      </SecondaryButton>
+      <PrimaryButton onPress={() => onEdit(missing[0].step)}>
+        <ButtonLabel color="$putih">Lengkapi sekarang</ButtonLabel>
+      </PrimaryButton>
     </YStack>
   )
 }

@@ -668,7 +668,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Stores the accounts, bills, goals, payday and budgets of a preview, all or nothing. */
+        /** @description Stores the accounts, bills, goals, payday and budgets of a preview, all or nothing. With an answer missing there is no budget, the status becomes incomplete and the onboarding can be applied again. */
         post: operations["applyOnboarding"];
         delete?: never;
         options?: never;
@@ -885,7 +885,7 @@ export interface components {
             minimum_buffer: components["schemas"]["Money"];
             ai_consent: boolean;
             /** @enum {string} */
-            onboarding_status: "pending" | "skipped" | "completed";
+            onboarding_status: "pending" | "skipped" | "incomplete" | "completed";
         };
         TokenPair: {
             access_token: string;
@@ -1418,6 +1418,11 @@ export interface components {
         };
         /** @description A null target stands for one month of bills and living costs. */
         OnboardingGoal: {
+            /**
+             * Format: uuid
+             * @description Continues an active goal without a commitment. Its name
+             */
+            goal_id?: string;
             name: string;
             target_amount?: components["schemas"]["Money"] | null;
             /** @description YYYY-MM-DD or empty. */
@@ -1425,6 +1430,11 @@ export interface components {
         };
         /** @description A large cost to come. The amount is what is still missing. */
         OnboardingCost: {
+            /**
+             * Format: uuid
+             * @description Continues an active goal without a commitment. Its name
+             */
+            goal_id?: string;
             name: string;
             amount: components["schemas"]["Money"];
             /** Format: date */
