@@ -139,7 +139,8 @@ function AllocationRow({
   )
 }
 
-function Row({ label, amount, strong }: { label: string; amount: number; strong?: boolean }) {
+/** A null `amount` is one the API did not send. It is never shown as zero. */
+function Row({ label, amount, strong }: { label: string; amount: number | null; strong?: boolean }) {
   return (
     <XStack
       justifyContent="space-between"
@@ -151,7 +152,11 @@ function Row({ label, amount, strong }: { label: string; amount: number; strong?
       <Body flex={1} fontWeight={strong ? '700' : '400'}>
         {label}
       </Body>
-      <Amount color={amount < 0 ? '$peringatan' : '$tinta'}>{formatRupiah(amount)}</Amount>
+      {amount === null ? (
+        <Meta>Belum diketahui</Meta>
+      ) : (
+        <Amount color={amount < 0 ? '$peringatan' : '$tinta'}>{formatRupiah(amount)}</Amount>
+      )}
     </XStack>
   )
 }
@@ -163,8 +168,8 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
   // Only used while the user has typed no savings of their own.
   const [suggestedSavings, setSuggestedSavings] = useState(0)
   const savingsCommitment = typedSavings > 0 ? typedSavings : suggestedSavings
-  // From the API. Every way out of the first step sets it.
-  const [fixedBills, setFixedBills] = useState(0)
+  // From the API. null when it did not say; the plan then has no total.
+  const [fixedBills, setFixedBills] = useState<number | null>(null)
   const [minimumBuffer, setMinimumBuffer] = useState(minimumBufferDefault)
   const [mode, setMode] = useState<RecommendationMode>('balanced')
   const [allocations, setAllocations] = useState<Record<string, number>>({})
@@ -176,13 +181,10 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
   const recommend = useCreateBudgetRecommendation()
   const createAndActivate = useCreateAndActivateBudget()
 
-  const unallocated = computeUnallocated({
-    expectedIncome,
-    fixedBills,
-    savingsCommitment,
-    minimumBuffer,
-    allocations,
-  })
+  const unallocated =
+    fixedBills === null
+      ? null
+      : computeUnallocated({ expectedIncome, fixedBills, savingsCommitment, minimumBuffer, allocations })
   const shortfall = shortfallOf(createAndActivate.error)
   const isConflict =
     createAndActivate.error instanceof ApiError && createAndActivate.error.status === 409
@@ -199,7 +201,7 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
       },
       {
         onSuccess: (data) => {
-          setFixedBills(data.fixed_bills)
+          setFixedBills(Number.isSafeInteger(data.fixed_bills) ? data.fixed_bills : null)
           setSuggestedSavings(useSuggestion ? data.savings_commitment : 0)
           if (useSuggestion) setAllocations(data.allocations)
           setUsedRecommendation(useSuggestion)
@@ -306,14 +308,21 @@ function BudgetWizard({ minimumBufferDefault }: { minimumBufferDefault: number }
     : 0
   // Figures from a refused activation are newer than the ones loaded at the start.
   const left = shortfall ? -shortfall.shortfall : unallocated
+  const bills = shortfall?.fixed_bills ?? fixedBills
   const plan = (
     <YStack>
       <Row label="Pemasukan" amount={expectedIncome} />
-      <Row label="Tagihan bulan ini" amount={-(shortfall?.fixed_bills ?? fixedBills)} />
+      <Row label="Tagihan bulan ini" amount={bills === null ? null : -bills} />
       <Row label="Ditabung" amount={-savingsCommitment} />
       <Row label="Batas aman minimum" amount={-minimumBuffer} />
       <Row label="Alokasi kategori" amount={-sumAllocations(allocations)} />
-      <Row label={left < 0 ? 'Kurang' : 'Belum dialokasikan'} amount={left} strong />
+      <Row label={left !== null && left < 0 ? 'Kurang' : 'Belum dialokasikan'} amount={left} strong />
+      {left === null ? (
+        <Meta>
+          Server belum mengirim tagihan bulan ini, jadi sisa uangmu belum bisa dihitung. Tagihan tetap diperiksa
+          saat anggaran diaktifkan.
+        </Meta>
+      ) : null}
     </YStack>
   )
 

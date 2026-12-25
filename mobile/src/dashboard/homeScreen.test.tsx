@@ -72,3 +72,21 @@ it('tells the user to check the history after leaving an unanswered request', as
   await fireEvent.press(screen.getByText('Sudah kuperiksa'))
   expect(texts().join(' ')).not.toContain('Periksa riwayat di tab Transaksi')
 })
+
+it('asks for the salary when the API is waiting for it', async () => {
+  serve({ '/v1/dashboard': { ...dashboard, awaiting_income: true } })
+  await renderScreen(<HomeScreen />)
+  expect(texts()).toContain('Gajimu belum tercatat')
+})
+
+it('says that the figure contains a released buffer', async () => {
+  serve({
+    '/v1/planning/safe-to-spend': {
+      liquid_balance: 1_000_000, upcoming_bills: 0, remaining_savings_commitment: 0, minimum_buffer: 0,
+      until_payday: 1_000_000, daily: 47_619, days_remaining: 21, risk_level: 'healthy', buffer_released: true,
+    },
+  })
+  await renderScreen(<HomeScreen />)
+  expect(texts()).toContain('Termasuk cadangan yang kamu lepas.')
+  expect(texts()).not.toContain('Gajimu belum tercatat')
+})

@@ -46,6 +46,9 @@ export function SafeToSpendPanel({
             ? `Saldo lebih kecil dari uang yang harus disisihkan. ${paydayLabel(daysUntilPayday)}.`
             : `${formatRupiah(untilPayday)} untuk semua hari sampai gajian. ${paydayLabel(daysUntilPayday)}.`}
         </BodyS>
+        {breakdown?.buffer_released ? (
+          <BodyS color="$terjagaTeks">Termasuk cadangan yang kamu lepas.</BodyS>
+        ) : null}
       </YStack>
       {breakdown && !short && breakdown.liquid_balance > 0 ? <Split data={breakdown} /> : null}
     </YStack>

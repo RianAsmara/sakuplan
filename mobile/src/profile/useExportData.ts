@@ -7,6 +7,9 @@ import { exportFileName, isPickerCancelled } from './exportFile'
 
 type Export = components['schemas']['Export']
 
+/** The whole history in one answer takes longer than other requests. */
+const EXPORT_TIMEOUT_MS = 120_000
+
 async function pickFolder(): Promise<Directory | null> {
   try {
     return await Directory.pickDirectoryAsync()
@@ -31,7 +34,9 @@ export function useExportData() {
 
       let data: Export
       try {
-        const result = await api.post<Export>('/v1/exports')
+        const result = await api.post<Export>('/v1/exports', undefined, {
+          timeout: EXPORT_TIMEOUT_MS,
+        })
         data = result.data
       } catch (error) {
         throw new ApiError('failed_to_export_data', statusFromError(error))

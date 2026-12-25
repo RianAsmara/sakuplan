@@ -93,14 +93,19 @@ describe('budget wizard', () => {
     expect(texts().join(' ')).toContain('Saran tabungan Rp800.000')
   })
 
-  it.each([
-    ['the request fails', () => post.mockRejectedValue(failure())],
-    [
-      'the answer has no bills',
-      () => post.mockResolvedValue({ data: { ...recommendation, fixed_bills: undefined } }),
-    ],
-  ])('shows no figure without bills when %s', async (_name, arrange) => {
-    arrange()
+  it('shows no remainder, but goes on, when an older API does not send the bills', async () => {
+    post.mockResolvedValue({ data: { ...recommendation, fixed_bills: undefined } })
+    await fill('5000000', '', 'Hitung saran alokasi')
+    expect(valueOf('Tagihan bulan ini')).toBe('Belum diketahui')
+    expect(valueOf('Belum dialokasikan')).toBe('Belum diketahui')
+    expect(texts().join(' ')).not.toContain('NaN')
+    await fireEvent.press(screen.getByText('Lanjut'))
+    expect(texts()).toContain('Aktifkan anggaran')
+    expect(valueOf('Belum dialokasikan')).toBe('Belum diketahui')
+  })
+
+  it('shows no figure without bills when the request fails', async () => {
+    post.mockRejectedValue(failure())
     await fill('5000000', '', 'Isi sendiri')
     expect(texts().join(' ')).toContain('Tagihan bulan ini belum bisa dimuat')
     expect(texts()).not.toContain('Belum dialokasikan')

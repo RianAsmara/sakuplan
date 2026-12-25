@@ -57,6 +57,10 @@ export function daysAgo(date: Date, days: number): Date {
   return copy
 }
 
+export function daysAhead(date: Date, days: number): Date {
+  return daysAgo(date, -days)
+}
+
 export function toDateOnly(date: Date): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')

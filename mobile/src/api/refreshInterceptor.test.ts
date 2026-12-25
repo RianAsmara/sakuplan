@@ -101,7 +101,7 @@ describe('installAuthInterceptors', () => {
     expect(refreshSpy).toHaveBeenCalledWith(
       `${baseUrl}/v1/auth/refresh`,
       { refresh_token: 'refresh-token-1' },
-      { headers: { 'User-Agent': 'SakuPlan/test' } },
+      { headers: { 'User-Agent': 'SakuPlan/test' }, timeout: 30_000 },
     )
   })
 

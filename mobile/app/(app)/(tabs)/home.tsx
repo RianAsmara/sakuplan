@@ -26,6 +26,7 @@ import {
   Wordmark,
 } from '../../../src/components/primitives'
 import { ErrorState, SkeletonRows } from '../../../src/components/states'
+import { AwaitingIncomeNote } from '../../../src/dashboard/AwaitingIncomeNote'
 import { SafeToSpendPanel } from '../../../src/dashboard/SafeToSpendPanel'
 import { useDashboard } from '../../../src/dashboard/useDashboard'
 import { formatMonthYearID } from '../../../src/format/date'
@@ -76,6 +77,7 @@ export default function HomeScreen() {
           <FigureNotices />
           {data ? (
             <>
+              {data.awaiting_income ? <AwaitingIncomeNote /> : null}
               <DueBills />
               <NoBillsNote />
               <OverBudget />

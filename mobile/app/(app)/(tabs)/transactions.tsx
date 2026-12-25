@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Plus } from '@tamagui/lucide-icons-2'
 import { YStack } from 'tamagui'
 import { AddAccountCard } from '../../../src/accounts/AddAccountCard'
@@ -13,15 +14,24 @@ import { TransactionListItem } from '../../../src/transactions/TransactionListIt
 import { useInfiniteTransactions } from '../../../src/transactions/useInfiniteTransactions'
 
 export default function TransactionsScreen() {
-  const [adding, setAdding] = useState(false)
+  const router = useRouter()
+  // Other screens open the income form with ?catat=income. A form that is open already stays.
+  const { catat } = useLocalSearchParams<{ catat?: string }>()
+  const [opened, setAdding] = useState<'expense' | 'income' | null>(null)
+  const adding = opened ?? (catat === 'income' ? 'income' : null)
   const accounts = useAccounts()
   const hasAccounts = (accounts.data?.length ?? 0) > 0
 
-  if (adding) {
+  function closeForm() {
+    setAdding(null)
+    if (catat) router.setParams({ catat: undefined })
+  }
+
+  if (adding && hasAccounts) {
     return (
       <AppScreen gap="$5">
         <TabHeader title="Catat transaksi" />
-        <TransactionForm onClose={() => setAdding(false)} />
+        <TransactionForm initialType={adding} onClose={closeForm} />
       </AppScreen>
     )
   }
@@ -32,7 +42,7 @@ export default function TransactionsScreen() {
         title="Transaksi"
         action={
           hasAccounts ? (
-            <PrimaryButton onPress={() => setAdding(true)} accessibilityLabel="Catat transaksi">
+            <PrimaryButton onPress={() => setAdding('expense')} accessibilityLabel="Catat transaksi">
               <Plus size={20} color="$putih" />
               <ButtonLabel color="$putih">Catat</ButtonLabel>
             </PrimaryButton>
@@ -40,7 +50,7 @@ export default function TransactionsScreen() {
         }
       />
       {hasAccounts ? (
-        <History onAdd={() => setAdding(true)} />
+        <History onAdd={() => setAdding('expense')} />
       ) : accounts.isError ? (
         <ErrorState
           what="akun"

@@ -36,8 +36,25 @@ borders, no accent bar on one side of a box.
 
 - Loading: `SkeletonRows`. Failed: `ErrorState` with a retry. Empty: `EmptyState` with the next step.
 - A figure that did not load is never shown as zero.
-- A failed action explains itself next to its button (`ErrorBanner`). For money requests use `moneyErrorMessage`.
+- Older figures stay on screen when a refresh fails, and `FigureNotices` says so. `AppScreen` includes it; Beranda, which
+  has its own layout, adds it itself.
+- A field the API did not send is "Belum diketahui", and what depends on it gets no total.
+- A failed action explains itself next to its button (`ErrorBanner`).
+- An unclear outcome (no answer, timeout, 5xx) is not a failure. `UnclearOutcome` replaces the form, so nothing can be
+  changed. Money requests (`useMoneyRequest`) offer "Coba lagi", which repeats exactly the same request. Other forms only
+  lead back to the list, because sending them again could save twice.
 - Marking a bill paid can be undone on the spot.
+- An action that frees reserved money (stop a bill, archive a goal, release the buffer) uses `ConfirmAction` and first
+  says what happens to that money.
+
+## Wording of figures
+
+- The daily figure is "Rata-rata aman per hari": an average until payday, not what is left of today.
+- Risk levels state a fact and do not judge: "Masih ada sisa", "Hampir tidak ada sisa", "Kurang sampai gajian".
+- Say next to a figure what it leaves out: no bills entered, salary not recorded, buffer released.
+- Name the period when it is not the calendar month. Adjustments say "saldo bertambah" or "saldo berkurang" and have a sign.
+- Budget suggestions are "usulan anggaran". Rules calculate them; AI at most words the explanation.
+- Questions whose answer changes what is reserved have no answer filled in.
 
 ## Splash screen
 

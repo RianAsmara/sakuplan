@@ -8,6 +8,7 @@ import axios, {
 import { useAuthStore } from '../auth/store'
 import { clearRefreshToken, getRefreshToken, saveRefreshToken } from '../auth/secureTokens'
 import { APP_HEADERS } from './appHeaders'
+import { REQUEST_TIMEOUT_MS } from './baseUrl'
 import type { components } from './generated/types'
 
 type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean; _sessionEpoch?: number }
@@ -35,7 +36,7 @@ async function requestNewSession(baseUrl: string, epoch: number): Promise<Refres
     const { data } = await axios.post<components['schemas']['TokenPair']>(
       `${baseUrl}/v1/auth/refresh`,
       { refresh_token: refreshToken },
-      { headers: APP_HEADERS },
+      { headers: APP_HEADERS, timeout: REQUEST_TIMEOUT_MS },
     )
     if (currentEpoch() !== epoch) return { kind: 'superseded' }
     await saveRefreshToken(data.refresh_token)

@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios'
 import { failure } from '../testing/renderScreen'
 import { api } from './client'
 import { leaveAttempts, postOnce, type Attempts } from './postOnce'
@@ -33,6 +34,13 @@ describe('postOnce', () => {
       expect(sent()[1]).toEqual(sent()[0])
     },
   )
+
+  it('does not know the outcome of a request that timed out', async () => {
+    post.mockRejectedValueOnce(new AxiosError('timeout of 30000ms exceeded', AxiosError.ECONNABORTED))
+    expect(await press()).toMatchObject({ outcomeUnknown: true })
+    await press()
+    expect(keys()[1]).toBe(keys()[0])
+  })
 
   it('keeps the key however late the retry is', async () => {
     post.mockRejectedValue(failure())

@@ -34,9 +34,15 @@ const TYPE_LABELS: Record<TransactionType, string> = {
   adjustment: 'Penyesuaian',
 }
 
-export function TransactionForm({ onClose }: { onClose: () => void }) {
+export function TransactionForm({
+  initialType = 'expense',
+  onClose,
+}: {
+  initialType?: TransactionType
+  onClose: () => void
+}) {
   const accounts = useAccounts()
-  const [type, setType] = useState<TransactionType>('expense')
+  const [type, setType] = useState<TransactionType>(initialType)
   const [chosenAccount, setAccountId] = useState<string>()
   const [chosenDestination, setDestinationId] = useState<string>()
   const [chosenCategory, setCategoryId] = useState<string>()

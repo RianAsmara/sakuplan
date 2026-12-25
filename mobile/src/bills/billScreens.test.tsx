@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react-native'
 import BillsScreen from '../../app/(app)/bills'
 import { api } from '../api/client'
 import { answer, failure, renderScreen, settle, texts } from '../testing/renderScreen'
-import { toDateOnly } from '../format/date'
+import { addMonths, endOfMonth, formatDateID, fromDateOnly, toDateOnly } from '../format/date'
 import { TransactionListItem } from '../transactions/TransactionListItem'
 import { billPaymentAttempts } from './billPaymentAttempts'
 
@@ -40,6 +40,13 @@ beforeEach(() => {
   listBills([bill])
 })
 
+// Day 31 falls on the last day of every month, so it is never overdue this month.
+const thisMonth = toDateOnly(endOfMonth(new Date()))
+const nextMonth = toDateOnly(endOfMonth(addMonths(new Date(), 1)))
+const lastMonth = toDateOnly(endOfMonth(addMonths(new Date(), -1)))
+const label = (date: string) => formatDateID(fromDateOnly(date).toISOString())
+const NOT_YET = 'Belum'
+
 const fillBill = async () => {
   await press('Tambah tagihan')
   await fireEvent.changeText(screen.getByPlaceholderText(/Listrik/), 'Kos')
@@ -47,34 +54,67 @@ const fillBill = async () => {
   await fireEvent.changeText(screen.getByDisplayValue(''), '31')
   await press('Tempat Tinggal')
   await press('BCA')
+}
+const saveBill = async (...answers: string[]) => {
+  await fillBill()
+  for (const answer of answers) await press(answer)
   await press('Simpan tagihan')
 }
 
-it('adds a bill', async () => {
-  listBills([])
-  post.mockResolvedValue({ data: bill })
-  await renderScreen(<BillsScreen />)
-  await fillBill()
-  expect(post).toHaveBeenCalledWith('/v1/bills', {
-    name: 'Kos',
-    amount: 900_000,
-    due_day: 31,
-    frequency: 'monthly',
-    category_id: 'home',
-    account_id: 'bank',
-    reminder_days: 3,
-  })
-  expect(texts()).toContain('Belum ada tagihan berulang')
-})
+describe('adding a bill', () => {
+  beforeEach(() => listBills([]))
 
-it('sends the user to the list when it is unclear whether the bill was saved', async () => {
-  listBills([])
-  post.mockRejectedValue(failure())
-  await renderScreen(<BillsScreen />)
-  await fillBill()
-  expect(texts()).not.toContain('Simpan tagihan')
-  await press('Lihat daftar tagihan')
-  expect(post).toHaveBeenCalledTimes(1)
+  it.each([
+    ['nothing is paid yet', ['Tidak', NOT_YET], thisMonth],
+    ['the next one is paid', ['Tidak', 'Sudah'], nextMonth],
+    ['one is overdue', ['Ya', label(lastMonth)], lastMonth],
+  ])('starts at the first unpaid due date when %s', async (_name, answers, first_due_date) => {
+    post.mockResolvedValue({ data: { ...bill, due_day: 31, first_due_date } })
+    await renderScreen(<BillsScreen />)
+    await saveBill(...answers)
+    expect(post).toHaveBeenCalledWith('/v1/bills', {
+      name: 'Kos',
+      amount: 900_000,
+      due_day: 31,
+      frequency: 'monthly',
+      category_id: 'home',
+      account_id: 'bank',
+      reminder_days: 3,
+      first_due_date,
+    })
+    expect(texts()).toContain('Belum ada tagihan berulang')
+  })
+
+  it.each([[[]], [['Tidak']], [['Ya']]])('waits for the answers about earlier payments: %j', async (answers) => {
+    await renderScreen(<BillsScreen />)
+    await saveBill(...answers)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('says so when an older API did not record what is overdue', async () => {
+    post.mockResolvedValue({ data: { ...bill, due_day: 31 } })
+    await renderScreen(<BillsScreen />)
+    await saveBill('Ya', label(lastMonth))
+    expect(texts().join(' ')).toContain('tunggakannya belum disisihkan')
+    await press('Lihat daftar tagihan')
+    expect(texts()).toContain('Belum ada tagihan berulang')
+  })
+
+  it('accepts an older API when it starts where it was asked to', async () => {
+    post.mockResolvedValue({ data: { ...bill, due_day: 31 } })
+    await renderScreen(<BillsScreen />)
+    await saveBill('Tidak', NOT_YET)
+    expect(texts()).toContain('Belum ada tagihan berulang')
+  })
+
+  it('sends the user to the list when it is unclear whether the bill was saved', async () => {
+    post.mockRejectedValue(failure())
+    await renderScreen(<BillsScreen />)
+    await saveBill('Tidak', NOT_YET)
+    expect(texts()).not.toContain('Simpan tagihan')
+    await press('Lihat daftar tagihan')
+    expect(post).toHaveBeenCalledTimes(1)
+  })
 })
 
 it('says what happens to the reserved money before stopping a bill', async () => {

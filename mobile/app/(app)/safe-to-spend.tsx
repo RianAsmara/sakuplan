@@ -1,10 +1,14 @@
 import { XStack, YStack } from 'tamagui'
 import { NoBillsNote } from '../../src/bills/NoBillsNote'
+import { BufferRelease } from '../../src/budgets/BufferRelease'
 import { useSafeToSpend } from '../../src/budgets/useSafeToSpend'
 import { AppScreen } from '../../src/components/AppScreen'
 import { Amount, Body, Meta } from '../../src/components/primitives'
 import { ErrorState, SkeletonRows } from '../../src/components/states'
+import { AwaitingIncomeNote } from '../../src/dashboard/AwaitingIncomeNote'
+import { daysAhead, formatDateID } from '../../src/format/date'
 import { formatRupiah } from '../../src/format/money'
+import { useToday } from '../../src/time/today'
 
 function Line({ label, detail, amount }: { label: string; detail?: string; amount: string }) {
   return (
@@ -27,6 +31,9 @@ function Line({ label, detail, amount }: { label: string; detail?: string; amoun
 export default function SafeToSpendScreen() {
   const safeToSpend = useSafeToSpend()
   const data = safeToSpend.data
+  const today = useToday()
+  // The API counts today and payday itself.
+  const payday = data ? formatDateID(daysAhead(today, data.days_remaining - 1).toISOString()) : ''
 
   return (
     <AppScreen title="Rincian aman belanja" gap="$5">
@@ -39,11 +46,12 @@ export default function SafeToSpendScreen() {
             </Amount>
             {data.until_payday < 0 ? null : (
               <Meta marginTop={2}>
-                {`${formatRupiah(data.until_payday)} dibagi ${data.days_remaining} hari, termasuk hari ini dan hari gajian. Ini rata-rata, bukan sisa jatah hari ini: belanja hari ini sudah mengurangi saldo.`}
+                {`${formatRupiah(data.until_payday)} dibagi ${data.days_remaining} hari, dari hari ini sampai hari gajian ${payday}. Ini rata-rata, bukan sisa jatah hari ini: belanja hari ini sudah mengurangi saldo.`}
               </Meta>
             )}
           </YStack>
 
+          {data.awaiting_income ? <AwaitingIncomeNote /> : null}
           <NoBillsNote />
 
           <YStack>
@@ -64,7 +72,11 @@ export default function SafeToSpendScreen() {
             />
             <Line
               label="Batas aman minimum"
-              detail="Dari profil atau anggaranmu, yang lebih besar"
+              detail={
+                data.buffer_released
+                  ? `Dilepas sampai gajian ${payday}`
+                  : 'Dari profil atau anggaranmu, yang lebih besar'
+              }
               amount={formatRupiah(-data.minimum_buffer)}
             />
             <XStack
@@ -82,6 +94,8 @@ export default function SafeToSpendScreen() {
               </Amount>
             </XStack>
           </YStack>
+
+          <BufferRelease data={data} payday={payday} />
         </>
       ) : safeToSpend.isError ? (
         <ErrorState

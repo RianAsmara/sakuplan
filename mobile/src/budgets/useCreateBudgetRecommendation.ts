@@ -11,8 +11,6 @@ export function useCreateBudgetRecommendation() {
     mutationFn: async (input: RecommendationRequest) => {
       try {
         const { data } = await api.post<Recommendation>('/v1/planning/recommendations', input)
-        // Without the bills the plan would show money that is already spoken for.
-        if (!Number.isSafeInteger(data.fixed_bills)) throw new Error('missing_fixed_bills')
         return data
       } catch (error) {
         throw new ApiError('failed_to_create_recommendation', statusFromError(error))
