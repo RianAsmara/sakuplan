@@ -3,6 +3,7 @@
 --   sakuplan_app       reads and writes rows (API and worker); cannot change the schema
 \getenv migrator_pw SAKUPLAN_MIGRATOR_DB_PASSWORD
 \getenv app_pw SAKUPLAN_APP_DB_PASSWORD
+SELECT current_database() AS db \gset
 BEGIN;
 SET LOCAL log_statement = 'none';
 SET LOCAL log_min_error_statement = 'panic';
@@ -18,9 +19,9 @@ END $$;
 ALTER ROLE sakuplan_migrator NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'migrator_pw';
 ALTER ROLE sakuplan_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';
 
-REVOKE ALL ON DATABASE sakuplan FROM PUBLIC;
-GRANT CONNECT, CREATE ON DATABASE sakuplan TO sakuplan_migrator;   -- CREATE: the citext and btree_gist extensions
-GRANT CONNECT ON DATABASE sakuplan TO sakuplan_app;
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+GRANT CONNECT, CREATE ON DATABASE :"db" TO sakuplan_migrator;   -- CREATE: the citext and btree_gist extensions
+GRANT CONNECT ON DATABASE :"db" TO sakuplan_app;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO sakuplan_migrator;
 GRANT USAGE ON SCHEMA public TO sakuplan_app;
