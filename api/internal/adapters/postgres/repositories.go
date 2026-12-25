@@ -16,6 +16,9 @@ func (r *UserRepo) Create(c context.Context, v domain.User) (domain.User, error)
 func (r *UserRepo) GetByID(c context.Context, id string) (domain.User, error) {
 	return r.s.GetUserByID(c, id)
 }
+func (r *UserRepo) GetForUpdate(c context.Context, id string) (domain.User, error) {
+	return r.s.GetUserForUpdate(c, id)
+}
 func (r *UserRepo) GetByEmail(c context.Context, e string) (domain.User, error) {
 	return r.s.GetUserByEmail(c, e)
 }

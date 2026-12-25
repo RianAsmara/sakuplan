@@ -2,7 +2,7 @@
 -- live_users and live_deletions hold the live state. An account that is only in the dump was removed since: it is
 -- deleted again.
 UPDATE users u SET status = CASE WHEN l.status = 'deleted' THEN 'deletion_pending' ELSE l.status END, role = l.role, ai_consent = l.ai_consent,
-       ai_consent_version = l.ai_consent_version, ai_consent_at = l.ai_consent_at, updated_at = now()
+       password_hash = l.password_hash, ai_consent_version = l.ai_consent_version, ai_consent_at = l.ai_consent_at, updated_at = now()
 FROM live_users l
 WHERE l.id = u.id AND u.status <> 'deleted';
 UPDATE users u SET status = 'deletion_pending', updated_at = now()

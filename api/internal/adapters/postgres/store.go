@@ -87,6 +87,13 @@ func scanUser(row pgx.Row) (domain.User, error) {
 func (s *Store) GetUserByID(ctx context.Context, id string) (domain.User, error) {
 	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,created_at,updated_at FROM users WHERE id=$1`, id))
 }
+
+// GetUserForUpdate takes the lock of lockUserSessions, so it also waits for a
+// change of password or status.
+func (s *Store) GetUserForUpdate(ctx context.Context, id string) (domain.User, error) {
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,created_at,updated_at FROM users WHERE id=$1 FOR NO KEY UPDATE`, id))
+}
+
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
 	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,created_at,updated_at FROM users WHERE email=$1`, email))
 }

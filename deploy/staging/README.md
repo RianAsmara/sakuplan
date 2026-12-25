@@ -60,5 +60,5 @@ the newer migrations were additive. Otherwise also restore the backup made by th
 
 Before every deploy, and nightly from cron, to `~deploy/sakuplan-backups` (kept 14 days). There is **no off-host copy
 yet**: losing the VPS loses the data and the backups. Restore with `scripts/restore-db.sh <file.dump>`:
-it prepares the dump in a separate database, takes deletions, suspensions, roles and AI consent over from the live one,
+it prepares the dump in a separate database, takes passwords, deletions, suspensions, roles and AI consent over from the live one,
 then swaps them and keeps the previous database under another name.

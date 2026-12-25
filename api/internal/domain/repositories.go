@@ -9,6 +9,8 @@ type UserRepository interface {
 	Create(context.Context, User) (User, error)
 	GetByID(context.Context, string) (User, error)
 	GetByEmail(context.Context, string) (User, error)
+	// GetForUpdate locks the user until the surrounding unit of work ends.
+	GetForUpdate(context.Context, string) (User, error)
 	// UpdateProfile leaves BufferReleasedOn as it is.
 	UpdateProfile(context.Context, User) (User, error)
 	// ReleaseBuffer sets BufferReleasedOn to today and RestoreBuffer clears it.

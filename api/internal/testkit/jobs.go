@@ -110,6 +110,10 @@ func (r *Users) transition(id string, from domain.UserStatus, apply func(*domain
 	return nil
 }
 
+func (r *Users) GetForUpdate(ctx context.Context, id string) (domain.User, error) {
+	return r.GetByID(ctx, id)
+}
+
 func (r *Users) SetPasswordHash(_ context.Context, id, hash string, at time.Time) error {
 	return r.transition(id, domain.UserStatusActive, func(u *domain.User) {
 		u.PasswordHash, u.UpdatedAt = hash, at

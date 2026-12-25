@@ -3,7 +3,7 @@
 # only when every step succeeded; the old database is kept under another name, so this can be undone.
 #   bash scripts/restore-db.sh <file.dump>
 # Rows written after the dump are not in it, with these exceptions, which a restore must not undo (sql/restore-reconcile.sql):
-# deletions, suspensions, roles and AI consent are taken from the live database. Everybody signs in again.
+# passwords, deletions, suspensions, roles and AI consent are taken from the live database. Everybody signs in again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 file="$(realpath "${1:?usage: restore-db.sh <file.dump>}")"
@@ -20,9 +20,9 @@ trap 'echo "FAILED: the live database was not replaced. Start it again with: doc
 sql postgres "CREATE DATABASE $new" > /dev/null
 docker compose run --rm db-init -d "$new"
 pg pg_restore -U sakuplan_admin -d "$new" --no-owner --role=sakuplan_migrator --exit-on-error < "$file"
-{ echo "BEGIN; CREATE TEMP TABLE live_users (id uuid, status user_status, role user_role, ai_consent boolean, ai_consent_version text, ai_consent_at timestamptz);"
+{ echo "BEGIN; CREATE TEMP TABLE live_users (id uuid, password_hash text, status user_status, role user_role, ai_consent boolean, ai_consent_version text, ai_consent_at timestamptz);"
   echo "COPY live_users FROM stdin;"
-  sql sakuplan "COPY (SELECT id, status, role, ai_consent, ai_consent_version, ai_consent_at FROM users) TO STDOUT"
+  sql sakuplan "COPY (SELECT id, password_hash, status, role, ai_consent, ai_consent_version, ai_consent_at FROM users) TO STDOUT"
   echo '\.'
   echo "CREATE TEMP TABLE live_deletions (user_id uuid, max_attempts int, run_at timestamptz);"
   echo "COPY live_deletions FROM stdin;"

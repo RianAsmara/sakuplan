@@ -124,7 +124,23 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 	if user.Status != domain.UserStatusActive {
 		return TokenPair{}, domain.ErrInactiveUser
 	}
-	pair, err := s.newSession(ctx, user, in.UserAgent, in.IPAddress, now)
+	var pair TokenPair
+	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		// Checking the password takes a while. If the password or the status was
+		// changed meanwhile, this session would outlive the revocation.
+		current, txErr := s.users.GetForUpdate(txctx, user.ID)
+		if txErr != nil {
+			return txErr
+		}
+		if current.PasswordHash != user.PasswordHash {
+			return domain.ErrInvalidCredentials
+		}
+		if current.Status != domain.UserStatusActive {
+			return domain.ErrInactiveUser
+		}
+		pair, txErr = s.newSession(txctx, current, in.UserAgent, in.IPAddress, now)
+		return txErr
+	})
 	if err != nil {
 		return TokenPair{}, err
 	}

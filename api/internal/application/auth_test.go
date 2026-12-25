@@ -351,3 +351,38 @@ func TestSetPassword(t *testing.T) {
 		t.Errorf("suspended user: %v, want ErrConflict", err)
 	}
 }
+
+// A password can be replaced while a login with the old one is being checked.
+// That login must not get a session after the others were ended.
+func TestLoginLosesToAPasswordChange(t *testing.T) {
+	ctx := context.Background()
+	users := testkit.NewUsers()
+	users.ByID["u1"] = domain.User{ID: "u1", Email: "rian@example.com", PasswordHash: "hash:right", Status: domain.UserStatusActive}
+	hasher := &hookHasher{}
+	svc, err := application.NewAuthService(users, testkit.NewSessions(), &testkit.Audits{}, hasher, testkit.Access{}, &testkit.Refresh{}, ratelimit.NewMemory(5, time.Minute), ratelimit.NewMemory(5, time.Minute), testkit.UOW{}, testkit.Clock{}, &testkit.IDs{}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasher.afterVerify = func() {
+		hasher.afterVerify = nil
+		if setErr := svc.SetPassword(ctx, "rian@example.com", "a-new-long-password"); setErr != nil {
+			t.Fatal(setErr)
+		}
+	}
+	if _, err = svc.Login(ctx, application.LoginInput{Email: "rian@example.com", Password: "right"}); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Errorf("login with the replaced password: %v, want ErrInvalidCredentials", err)
+	}
+}
+
+type hookHasher struct {
+	testkit.Hasher
+	afterVerify func()
+}
+
+func (h *hookHasher) Verify(encoded, password string) error {
+	err := h.Hasher.Verify(encoded, password)
+	if h.afterVerify != nil {
+		h.afterVerify()
+	}
+	return err
+}
