@@ -12,7 +12,7 @@ const isOutdated = (query: Query) =>
   query.state.data !== undefined &&
   query.queryKey[0] !== 'notifications'
 
-function Notice({ text, action, onPress }: { text: string; action: string; onPress: () => void }) {
+export function Notice({ text, action, onPress }: { text: string; action: string; onPress: () => void }) {
   return (
     <YStack
       backgroundColor="$peringatanMuda"

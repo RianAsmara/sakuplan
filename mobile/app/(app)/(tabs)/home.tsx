@@ -29,6 +29,7 @@ import { ErrorState, SkeletonRows } from '../../../src/components/states'
 import { AwaitingIncomeNote } from '../../../src/dashboard/AwaitingIncomeNote'
 import { SafeToSpendPanel } from '../../../src/dashboard/SafeToSpendPanel'
 import { useDashboard } from '../../../src/dashboard/useDashboard'
+import { UpdateNotice } from '../../../src/updates/UpdateNotice'
 import { formatMonthYearID } from '../../../src/format/date'
 import { formatRupiah } from '../../../src/format/money'
 import { NotificationIcon } from '../../../src/icons/src'
@@ -75,6 +76,7 @@ export default function HomeScreen() {
 
         <Screen gap="$7" paddingTop={24}>
           <FigureNotices />
+          <UpdateNotice />
           {data ? (
             <>
               {data.awaiting_income ? <AwaitingIncomeNote /> : null}

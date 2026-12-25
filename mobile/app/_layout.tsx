@@ -11,6 +11,7 @@ import { useAuthStore } from '../src/auth/store'
 import { useHydrateSession } from '../src/auth/useHydrateSession'
 import { useFreshFigures } from '../src/time/useFreshFigures'
 import { useAppFontsReady } from '../src/theme/fonts'
+import { useUpdateChecks } from '../src/updates/useUpdateChecks'
 
 /** On a slow connection, show a spinner rather than a splash that looks frozen. */
 const MAX_SPLASH_MS = 4000
@@ -23,6 +24,7 @@ clearCacheOnUserChange(queryClient)
 export default function RootLayout() {
   useHydrateSession()
   useFreshFigures(queryClient)
+  useUpdateChecks()
   const fontsReady = useAppFontsReady()
   const isHydrating = useAuthStore((state) => state.isHydrating)
   const ready = fontsReady && !isHydrating
