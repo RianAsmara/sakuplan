@@ -1,5 +1,5 @@
 import { Check } from '@tamagui/lucide-icons-2'
-import { Link } from 'expo-router'
+import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Checkbox, getTokenValue, XStack, YStack } from 'tamagui'
@@ -22,6 +22,7 @@ import {
 import { TextField } from '../../src/components/TextField'
 
 export default function RegisterScreen() {
+  const router = useRouter()
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -152,9 +153,9 @@ export default function RegisterScreen() {
 
             <XStack justifyContent="center" gap="$2">
               <Meta>Sudah punya akun?</Meta>
-              <Link href="/(auth)/login">
-                <InlineAction hitSlop={14}>Masuk</InlineAction>
-              </Link>
+              <InlineAction hitSlop={14} accessibilityRole="link" onPress={() => router.navigate('/(auth)/login')}>
+                Masuk
+              </InlineAction>
             </XStack>
           </YStack>
         </FlowScreen>

@@ -3,7 +3,7 @@ import { notifyManager, useQueryClient, type Query } from '@tanstack/react-query
 import { XStack, YStack } from 'tamagui'
 import { useUnresolvedRequests } from '../api/unresolvedRequests'
 import { useAuthStore } from '../auth/store'
-import { BodyS, InlineAction } from './primitives'
+import { BodyS, InlineLabel } from './primitives'
 
 /** Shown on screen, but the last refresh failed, so it is older than it looks. */
 const isOutdated = (query: Query) =>
@@ -23,7 +23,7 @@ export function Notice({ text, action, onPress }: { text: string; action: string
     >
       <BodyS color="$peringatan">{text}</BodyS>
       <XStack minHeight={48} alignItems="center" onPress={onPress} accessibilityRole="button">
-        <InlineAction color="$peringatan">{action}</InlineAction>
+        <InlineLabel color="$peringatan">{action}</InlineLabel>
       </XStack>
     </YStack>
   )

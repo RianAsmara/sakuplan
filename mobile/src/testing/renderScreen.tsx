@@ -54,3 +54,21 @@ export function answer(routes: Record<string, unknown>) {
     return { data }
   }
 }
+
+/**
+ * Touches a text the way a phone does: the innermost element that claims the
+ * touch gets it, and nothing around that hears of it. fireEvent.press climbs up
+ * until something listens, so it does not notice a text that swallows a touch.
+ */
+export async function touch(text: string) {
+  let node = screen.getAllByText(text)[0] as ReturnType<typeof screen.getByText> | null
+  while (node && !node.props.onStartShouldSetResponder?.({})) node = node.parent
+  if (!node) throw new Error(`nothing takes a touch on "${text}"`)
+  const { onResponderGrant, onResponderRelease } = node.props
+  await act(async () => {
+    const event = { nativeEvent: {}, persist: () => undefined }
+    onResponderGrant?.(event)
+    onResponderRelease?.(event)
+  })
+  await settle()
+}

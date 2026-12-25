@@ -1,7 +1,7 @@
 import { XStack, YStack } from 'tamagui'
 import { moneyErrorMessage } from '../api/errors'
 import { ErrorBanner } from '../components/ErrorBanner'
-import { BodyS, InlineAction } from '../components/primitives'
+import { BodyS, InlineLabel } from '../components/primitives'
 import { UnclearOutcome } from '../components/UnclearOutcome'
 import type { usePayBill } from './usePayBill'
 
@@ -42,7 +42,7 @@ export function BillPaymentNotice({ payment }: { payment: ReturnType<typeof useP
             accessibilityRole="button"
             accessibilityLabel={`Batalkan pembayaran ${lastPaid.name}`}
           >
-            <InlineAction>{undoing ? 'Membatalkan...' : 'Batalkan'}</InlineAction>
+            <InlineLabel>{undoing ? 'Membatalkan...' : 'Batalkan'}</InlineLabel>
           </XStack>
         </XStack>
       ) : null}

@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-26 — Text actions that swallowed the touch (Android)
+
+- Tapping exactly on the words "Hentikan tagihan", "Hapus akun", "Batalkan" (a payment), "Keluar" (a session), "Coba lagi" in a notice,
+  "Daftar" and "Masuk" did nothing: the text took the touch from its parent. `InlineAction` now requires its own `onPress`;
+  words inside something that is pressed use `InlineLabel`. `touch()` in the test helpers presses like a phone does.
+
 ## 2026-12-26 — A plan that is not complete can be completed
 
 - ONB-004: a plan stored with an answer missing keeps the onboarding open (status `incomplete`), and can be completed with the

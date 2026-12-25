@@ -3,7 +3,7 @@ import { XStack, YStack } from 'tamagui'
 import { useBills } from '../bills/useBills'
 import { Choices } from '../components/Choices'
 import { ErrorBanner } from '../components/ErrorBanner'
-import { Body, ButtonLabel, InlineAction, Meta, PrimaryButton, SecondaryButton, SectionHeading } from '../components/primitives'
+import { Body, ButtonLabel, InlineLabel, Meta, PrimaryButton, SecondaryButton, SectionHeading } from '../components/primitives'
 import { ErrorState, SkeletonRows } from '../components/states'
 import { formatRupiah } from '../format/money'
 import { deletionEffect } from './deletionEffect'
@@ -41,7 +41,7 @@ export function DeleteAccount({
         accessibilityRole="button"
         accessibilityLabel={`Hapus akun ${account.name}`}
       >
-        <InlineAction color="$peringatan">Hapus akun</InlineAction>
+        <InlineLabel color="$peringatan">Hapus akun</InlineLabel>
       </XStack>
     )
   }

@@ -1,4 +1,4 @@
-import { Link } from 'expo-router'
+import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { getTokenValue, XStack, YStack } from 'tamagui'
@@ -21,6 +21,7 @@ import {
 import { TextField } from '../../src/components/TextField'
 
 export default function LoginScreen() {
+  const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const login = useLogin()
@@ -90,9 +91,9 @@ export default function LoginScreen() {
 
             <XStack justifyContent="center" gap="$2">
               <Meta>Belum punya akun?</Meta>
-              <Link href="/(auth)/register">
-                <InlineAction hitSlop={14}>Daftar</InlineAction>
-              </Link>
+              <InlineAction hitSlop={14} accessibilityRole="link" onPress={() => router.navigate('/(auth)/register')}>
+                Daftar
+              </InlineAction>
             </XStack>
           </YStack>
         </FlowScreen>

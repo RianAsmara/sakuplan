@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { XStack, YStack } from 'tamagui'
 import type { ApiError } from '../api/errors'
 import { ErrorBanner } from './ErrorBanner'
-import { Body, ButtonLabel, InlineAction, PrimaryButton, SecondaryButton } from './primitives'
+import { Body, ButtonLabel, InlineLabel, PrimaryButton, SecondaryButton } from './primitives'
 
 /** A text action that first says what will happen, and asks. Repeating `onConfirm` must be harmless. */
 export function ConfirmAction({
@@ -33,7 +33,7 @@ export function ConfirmAction({
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
       >
-        <InlineAction color="$peringatan">{label}</InlineAction>
+        <InlineLabel color="$peringatan">{label}</InlineLabel>
       </XStack>
     )
   }

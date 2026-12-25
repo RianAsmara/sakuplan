@@ -15,7 +15,7 @@ import {
   Body,
   FieldLabel,
   ButtonLabel,
-  InlineAction,
+  InlineLabel,
   LedgerRow,
   Meta,
   PrimaryButton,
@@ -61,7 +61,7 @@ function SessionRow({
           accessibilityRole="button"
           accessibilityLabel={`Keluar dari ${deviceName}`}
         >
-          <InlineAction color="$peringatan">{revoking ? 'Keluar...' : 'Keluar'}</InlineAction>
+          <InlineLabel color="$peringatan">{revoking ? 'Keluar...' : 'Keluar'}</InlineLabel>
         </XStack>
       )}
     </LedgerRow>

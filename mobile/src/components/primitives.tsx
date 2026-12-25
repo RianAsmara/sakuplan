@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Label, styled, Text, XStack, YStack, View } from 'tamagui'
+import { Label, styled, Text, XStack, YStack, View, type GetProps } from 'tamagui'
 import { scaleForTablet } from '../theme/responsive'
 
 /**
@@ -195,14 +195,18 @@ export const SecondaryButton = styled(XStack, {
 
 export const ButtonLabel = styled(Text, { ...base, fontWeight: '600', ...type(16, 22) })
 
-/** Text action on a row or under a field. Always give it a hitSlop up to 48. */
-export const InlineAction = styled(Text, {
-  ...base,
-  fontWeight: '600',
-  color: '$terjaga',
-  pressStyle: { opacity: 0.6 },
-  ...type(15, 21),
-})
+/** The words of an action whose parent takes the touch. */
+export const InlineLabel = styled(Text, { ...base, fontWeight: '600', color: '$terjaga', ...type(15, 21) })
+
+/**
+ * Text action on a row or under a field. Always give it a hitSlop up to 48, and
+ * its own onPress: the pressStyle makes it take the touch, so a parent never
+ * gets one on the words. Inside something that is pressed, use InlineLabel.
+ */
+export function InlineAction(props: GetProps<typeof PressableLabel> & { onPress: () => void }) {
+  return <PressableLabel {...props} />
+}
+const PressableLabel = styled(InlineLabel, { pressStyle: { opacity: 0.6 } })
 
 /** Selection chip, 40 tall. Pass hitSlop={4} or more to reach 48. */
 export const Chip = styled(XStack, {

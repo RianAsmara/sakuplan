@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react-native'
 import BillsScreen from '../../app/(app)/bills'
 import { api } from '../api/client'
-import { answer, failure, renderScreen, settle, texts } from '../testing/renderScreen'
+import { answer, failure, renderScreen, settle, texts, touch } from '../testing/renderScreen'
 import { addMonths, endOfMonth, formatDateID, fromDateOnly, toDateOnly } from '../format/date'
 import { TransactionListItem } from '../transactions/TransactionListItem'
 import { billPaymentAttempts } from './billPaymentAttempts'
@@ -124,6 +124,15 @@ it('says what happens to the reserved money before stopping a bill', async () =>
   expect(texts().join(' ')).toContain('tidak lagi disisihkan')
   expect(patch).not.toHaveBeenCalled()
   await press('Hentikan tagihan')
+  expect(patch).toHaveBeenCalledWith('/v1/bills/kos', { active: false })
+})
+
+it('takes a touch on the words themselves', async () => {
+  patch.mockResolvedValue({ data: { ...bill, active: false } })
+  await renderScreen(<BillsScreen />)
+  await touch('Hentikan tagihan')
+  expect(texts().join(' ')).toContain('tidak lagi disisihkan')
+  await touch('Hentikan tagihan')
   expect(patch).toHaveBeenCalledWith('/v1/bills/kos', { active: false })
 })
 
