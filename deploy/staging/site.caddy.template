@@ -1,0 +1,15 @@
+# Site block for the shared Caddy of the Noto stack. scripts/publish-site.sh fills in the domain.
+@DOMAIN@ {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy sakuplan-api:8080 {
+		header_up X-Forwarded-For {remote_host}
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+}
