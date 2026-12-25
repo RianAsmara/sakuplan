@@ -16,7 +16,7 @@ mkdir "$tmp/src" && git archive HEAD api | tar -xf - -C "$tmp/src"
 docker build -q --platform linux/amd64 -t sakuplan-api:staging -t "sakuplan-api:$version" "$tmp/src/api"
 
 echo "== copy deploy files"
-git archive HEAD deploy/staging | ssh "$host" "mkdir -p sakuplan && cd sakuplan && tar -xf - && echo $version > DEPLOYED_FROM"
+git archive HEAD deploy/staging | ssh "$host" "mkdir -p sakuplan/public && cd sakuplan && tar -xf - && echo $version > DEPLOYED_FROM"
 ssh "$host" 'cd sakuplan/deploy/staging && bash scripts/gen-secrets.sh && { test -e tls/public/ca.crt || bash scripts/gen-internal-tls.sh; }'
 
 echo "== ship image"
@@ -25,6 +25,6 @@ docker save sakuplan-api:staging "sakuplan-api:$version" | gzip -1 | ssh "$host"
 echo "== back up, migrate, start"
 ssh "$host" 'cd sakuplan/deploy/staging && set -e
   if docker compose ps --status running --services 2>/dev/null | grep -qx postgres; then bash scripts/backup-db.sh; fi
-  docker compose up -d --remove-orphans --wait --wait-timeout 90 postgres sakuplan-api worker
+  docker compose up -d --remove-orphans --wait --wait-timeout 90 postgres sakuplan-api worker sakuplan-web
   docker compose ps -a --format "{{.Service}}\t{{.Status}}"'
 echo "shipped $version: now run the README checks"

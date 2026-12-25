@@ -5,6 +5,10 @@
 	request_body {
 		max_size 1MB
 	}
+	redir / /unduh/ 302
+	redir /unduh /unduh/ 308
+	@web path /unduh/* /app/*
+	reverse_proxy @web sakuplan-web:8080
 	reverse_proxy sakuplan-api:8080 {
 		header_up X-Forwarded-For {remote_host}
 		transport http {

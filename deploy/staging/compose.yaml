@@ -1,5 +1,5 @@
 # SakuPlan staging: Docker Compose on a VPS shared with the Noto stack (runbook: deploy/staging/README.md).
-# Publishes no ports. The Caddy of the Noto stack owns 80/443 and reaches the API over that stack's `edge` network;
+# Publishes no ports. The Caddy of the Noto stack owns 80/443 and reaches the API over that stack's `sites` network, which has nothing of Noto's on it but Caddy;
 # Postgres stays on this stack's own `data` network and speaks TLS only (scripts/gen-internal-tls.sh).
 # Images are built on the laptop and shipped by scripts/ship-images.sh.
 name: sakuplan-staging
@@ -105,17 +105,16 @@ services:
     depends_on:
       db-init: { condition: service_completed_successfully }
 
-  # Not named `api`: it joins the Noto edge network, where `api` is Noto's own backend. A second `api` there would
-  # receive part of Noto's requests.
+  # Not named `api`: Caddy also knows Noto's backend by that name. A second `api` would receive part of Noto's requests.
   sakuplan-api:
     <<: *backend
     environment:
       <<: *backend-env
       DB_MAX_CONNS: "8"
       GOMEMLIMIT: 320MiB
-      # Caddy's fixed address on the edge network: only it may name the client address (login limits use it).
-      TRUSTED_PROXIES: 172.30.0.10
-    networks: [data, noto-edge]
+      # Caddy's fixed address on the sites network: only it may name the client address (login limits use it).
+      TRUSTED_PROXIES: 172.30.2.10
+    networks: [data, sites]
     # Each password check uses 64 MB (Argon2id).
     mem_limit: 384m
     healthcheck:
@@ -139,10 +138,26 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Static files for the app: the download page and signed app updates (mobile/scripts/release_android.py uploads them).
+  sakuplan-web:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    command: ["caddy", "run", "--config", "/etc/caddy/web.caddy", "--adapter", "caddyfile"]
+    volumes: ["./web:/etc/caddy:ro", "../../public:/srv:ro"]
+    read_only: true
+    tmpfs: ["/tmp:size=8m", "/config:size=1m", "/data:size=1m"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # the binary carries this file capability and does not start without it
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 64
+    restart: unless-stopped
+    networks: [sites]
+    logging: *logging
+
 networks:
   data:
-  noto-edge:
-    name: noto-staging_edge
+  sites:
+    name: noto-staging_sites
     external: true
 
 volumes:

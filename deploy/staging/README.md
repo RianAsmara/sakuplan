@@ -5,14 +5,15 @@ Compose behind Caddy. For any server change follow the `noto-devops` skill in th
 address and the domain stay out of git (`~/.ssh/config` and the server's `.env`).
 
 ```
-Internet ──443──▶ Caddy (Noto stack) ──▶ network noto-staging_edge ──▶ sakuplan-api :8080 ─┐
+Internet ──443──▶ Caddy (Noto stack) ──▶ network noto-staging_sites ─▶ sakuplan-api :8080 ─┐
                                           network sakuplan-staging_data: worker, migrate ──┴▶ postgres (TLS only)
 ```
 
 - Folder on the server: `~deploy/sakuplan`. This stack publishes no ports.
 - `sakuplan_migrator` owns the schema; the API and worker use `sakuplan_app`, which can only read and write rows.
 - Memory limits: Postgres 256 MB, API 384 MB, worker 128 MB.
-- The stack uses Noto's edge network. While SakuPlan runs, `docker compose down` in Noto cannot remove that network;
+- `sakuplan-web` serves `~deploy/sakuplan/public`: the download page (`/unduh/`) and signed app updates (`/app/`).
+- The stack uses Noto's `sites` network, which only Noto's Caddy shares. While SakuPlan runs, `docker compose down` in Noto cannot remove that network;
   stop SakuPlan first. If Noto's network is recreated, run the deploy below again.
 
 ## Deploy or update
