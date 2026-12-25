@@ -76,26 +76,32 @@ func mapError(err error) error {
 
 // Users
 func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, error) {
-	_, err := s.db(ctx).Exec(ctx, `INSERT INTO users(id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,created_at,updated_at,onboarding_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE(NULLIF($18,''),'pending'))`, u.ID, u.Email, u.DisplayName, u.PasswordHash, u.Status, u.Role, u.Currency, u.Timezone, u.Payday, u.MinimumBuffer, u.AIConsent, u.AcceptedTermsVersion, u.AcceptedPrivacyVersion, u.AIConsentVersion, u.AIConsentAt, u.CreatedAt, u.UpdatedAt, u.Onboarding.Status)
+	_, err := s.db(ctx).Exec(ctx, `INSERT INTO users(id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,created_at,updated_at,onboarding_status,google_subject) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE(NULLIF($18,''),'pending'),NULLIF($19,''))`, u.ID, u.Email, u.DisplayName, u.PasswordHash, u.Status, u.Role, u.Currency, u.Timezone, u.Payday, u.MinimumBuffer, u.AIConsent, u.AcceptedTermsVersion, u.AcceptedPrivacyVersion, u.AIConsentVersion, u.AIConsentAt, u.CreatedAt, u.UpdatedAt, u.Onboarding.Status, u.GoogleSubject)
 	return u, mapError(err)
 }
+
+const userColumns = `id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,onboarding_status,onboarding_key,onboarding_request_hash,created_at,updated_at,COALESCE(google_subject,'')`
+
 func scanUser(row pgx.Row) (domain.User, error) {
 	var u domain.User
-	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Status, &u.Role, &u.Currency, &u.Timezone, &u.Payday, &u.MinimumBuffer, &u.AIConsent, &u.AcceptedTermsVersion, &u.AcceptedPrivacyVersion, &u.AIConsentVersion, &u.AIConsentAt, &u.BufferReleasedOn, &u.Onboarding.Status, &u.Onboarding.Key, &u.Onboarding.RequestHash, &u.CreatedAt, &u.UpdatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Status, &u.Role, &u.Currency, &u.Timezone, &u.Payday, &u.MinimumBuffer, &u.AIConsent, &u.AcceptedTermsVersion, &u.AcceptedPrivacyVersion, &u.AIConsentVersion, &u.AIConsentAt, &u.BufferReleasedOn, &u.Onboarding.Status, &u.Onboarding.Key, &u.Onboarding.RequestHash, &u.CreatedAt, &u.UpdatedAt, &u.GoogleSubject)
 	return u, mapError(err)
 }
 func (s *Store) GetUserByID(ctx context.Context, id string) (domain.User, error) {
-	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,onboarding_status,onboarding_key,onboarding_request_hash,created_at,updated_at FROM users WHERE id=$1`, id))
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE id=$1`, id))
 }
 
 // GetUserForUpdate takes the lock of lockUserSessions, so it also waits for a
 // change of password or status.
 func (s *Store) GetUserForUpdate(ctx context.Context, id string) (domain.User, error) {
-	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,onboarding_status,onboarding_key,onboarding_request_hash,created_at,updated_at FROM users WHERE id=$1 FOR NO KEY UPDATE`, id))
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE id=$1 FOR NO KEY UPDATE`, id))
 }
 
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
-	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT id,email,display_name,password_hash,status,role,currency,timezone,payday,minimum_buffer,ai_consent,accepted_terms_version,accepted_privacy_version,ai_consent_version,ai_consent_at,buffer_released_on,onboarding_status,onboarding_key,onboarding_request_hash,created_at,updated_at FROM users WHERE email=$1`, email))
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE email=$1`, email))
+}
+func (s *Store) GetUserByGoogleSubject(ctx context.Context, subject string) (domain.User, error) {
+	return scanUser(s.db(ctx).QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE google_subject=$1`, subject))
 }
 func (s *Store) SetOnboarding(ctx context.Context, id string, o domain.OnboardingState, at time.Time) error {
 	_, err := s.db(ctx).Exec(ctx, `UPDATE users SET onboarding_status=$2,onboarding_key=$3,onboarding_request_hash=$4,updated_at=$5 WHERE id=$1`, id, o.Status, o.Key, o.RequestHash, at)

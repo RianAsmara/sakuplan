@@ -20,10 +20,12 @@ type userResponse struct {
 	AIConsent     bool              `json:"ai_consent"`
 	// Onboarding is pending, skipped or completed.
 	Onboarding domain.OnboardingStatus `json:"onboarding_status"`
+	// HasPassword is false for a user who registered with Google.
+	HasPassword bool `json:"has_password"`
 }
 
 func mapUser(u domain.User) userResponse {
-	return userResponse{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Status: u.Status, Role: u.Role, Currency: u.Currency, Timezone: u.Timezone, Payday: u.Payday, MinimumBuffer: u.MinimumBuffer, AIConsent: u.AIConsent, Onboarding: u.Onboarding.Status}
+	return userResponse{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Status: u.Status, Role: u.Role, Currency: u.Currency, Timezone: u.Timezone, Payday: u.Payday, MinimumBuffer: u.MinimumBuffer, AIConsent: u.AIConsent, Onboarding: u.Onboarding.Status, HasPassword: u.PasswordHash != ""}
 }
 
 type tokenResponse struct {

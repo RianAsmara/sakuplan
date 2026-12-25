@@ -7,6 +7,10 @@
 - JWT access tokens validate algorithm, issuer, audience, subject, expiry, and token type.
 - Refresh tokens are random opaque values; only hashes are persisted.
 - Rotation and family revocation are mandatory.
+- Google ID tokens are verified on the server against Google's published keys, with `GOOGLE_CLIENT_WEB_ID` as the audience and a
+  signed nonce that is valid for 10 minutes and once. Used nonces are kept in memory: run one API process, or move them to
+  PostgreSQL first. The flow needs no client secret. The phone keeps no Google token.
+- An existing account is never linked to Google by its email alone.
 
 ## Authorization
 

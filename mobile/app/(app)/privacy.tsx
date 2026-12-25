@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { XStack, YStack } from 'tamagui'
 import type { components } from '../../src/api/client'
 import { DELETION_CONFIRMATION, isDeletionConfirmed } from '../../src/auth/deletionConfirmation'
+import { IdentityProof, type Proof } from '../../src/auth/IdentityProof'
+import { useCurrentUser } from '../../src/auth/useCurrentUser'
 import { useLogout } from '../../src/auth/useLogout'
 import { useLogoutAll } from '../../src/auth/useLogoutAll'
 import { useRequestAccountDeletion } from '../../src/auth/useRequestAccountDeletion'
 import { ApiError } from '../../src/api/errors'
 import { deletionErrorMessage } from '../../src/auth/deletionErrorMessage'
 import { AppScreen } from '../../src/components/AppScreen'
-import { PasswordField } from '../../src/components/PasswordField'
 import { ErrorState, SkeletonRows } from '../../src/components/states'
 import { ErrorBanner } from '../../src/components/ErrorBanner'
 import {
@@ -174,8 +175,9 @@ function DeleteAccountSection() {
   const deletion = useRequestAccountDeletion()
   const [confirming, setConfirming] = useState(false)
   const [input, setInput] = useState('')
-  const [password, setPassword] = useState('')
-  const canDelete = isDeletionConfirmed(input) && password.length > 0 && !deletion.isPending
+  const [proof, setProof] = useState<Proof>(null)
+  const hasPassword = useCurrentUser().data?.has_password ?? true
+  const canDelete = isDeletionConfirmed(input) && proof !== null && !deletion.isPending
 
   return (
     <YStack gap="$3">
@@ -196,19 +198,10 @@ function DeleteAccountSection() {
               autoCorrect={false}
             />
           </YStack>
-          <YStack gap="$1">
-            <FieldLabel htmlFor="delete-password">Kata sandi</FieldLabel>
-            <PasswordField
-              id="delete-password"
-              value={password}
-              onChangeText={setPassword}
-              textContentType="password"
-              autoCapitalize="none"
-            />
-          </YStack>
+          <IdentityProof id="delete-password" hasPassword={hasPassword} proof={proof} onChange={setProof} />
           {deletion.isError ? (
             <ErrorBanner>
-              {deletionErrorMessage(deletion.error instanceof ApiError ? deletion.error.status : 500)}
+              {deletionErrorMessage(deletion.error instanceof ApiError ? deletion.error.status : 500, hasPassword)}
             </ErrorBanner>
           ) : null}
           <XStack gap="$2">
@@ -217,7 +210,7 @@ function DeleteAccountSection() {
               onPress={() => {
                 setConfirming(false)
                 setInput('')
-                setPassword('')
+                setProof(null)
                 deletion.reset()
               }}
             >
@@ -230,7 +223,9 @@ function DeleteAccountSection() {
               opacity={canDelete ? 1 : 0.5}
               accessibilityState={{ disabled: !canDelete }}
               onPress={() => {
-                if (canDelete) deletion.mutate(password)
+                if (!canDelete) return
+                deletion.mutate(proof)
+                if (!hasPassword) setProof(null)
               }}
             >
               <ButtonLabel color="$putih">

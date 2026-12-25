@@ -33,6 +33,13 @@ var (
 	ErrBudgetOverallocated = errors.New("budget allocations exceed available income")
 	ErrRateLimited         = errors.New("too many attempts, try again later")
 	ErrSameAccountTransfer = errors.New("source and destination accounts must differ")
+
+	// ErrGoogleToken is an ErrInvalidCredentials that a new sign-in at Google solves.
+	ErrGoogleToken           = fmt.Errorf("google token: %w", ErrInvalidCredentials)
+	ErrGoogleUnavailable     = errors.New("sign-in with Google is not available now")
+	ErrGoogleLinkRequired    = errors.New("an account with this email exists; its password is needed to link Google")
+	ErrGoogleConsentRequired = errors.New("the terms and privacy policy must be accepted to create the account")
+	ErrGoogleOtherAccount    = errors.New("the account with this email uses another Google account")
 )
 
 // BudgetShortfallError reports a budget whose obligations exceed its income. The

@@ -24,6 +24,8 @@ x-backend-env: &backend-env
   APP_ENV: staging
   DATABASE_URL: postgres://sakuplan_app:${SAKUPLAN_APP_DB_PASSWORD:?}@postgres:5432/sakuplan?sslmode=verify-full&sslrootcert=/tls/ca.crt
   JWT_SECRET: ${JWT_SECRET:?}
+  # Optional: without it there is no Google sign-in.
+  GOOGLE_CLIENT_WEB_ID: ${GOOGLE_CLIENT_WEB_ID:-}
   # Optional: without a key, suggestion texts use the built-in templates.
   SUMOPOD_API_KEY: ${SUMOPOD_API_KEY:-}
   AI_BASE_URL: ${AI_BASE_URL:-https://ai.sumopod.com/v1}

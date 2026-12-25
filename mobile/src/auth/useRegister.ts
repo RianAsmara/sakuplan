@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { saveRefreshToken } from './secureTokens'
-import { useAuthStore } from './store'
+import { ApiError, errorBody, statusFromError } from '../api/errors'
+import { openSession } from './openSession'
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from './consentVersions'
 import type { components } from '../api/client'
 
@@ -24,15 +24,10 @@ export function useRegister() {
           accepted_privacy_version: CURRENT_PRIVACY_VERSION,
         })
         return data
-      } catch {
-        throw new Error('registration_failed')
+      } catch (error) {
+        throw new ApiError('registration_failed', statusFromError(error), errorBody(error))
       }
     },
-    onSuccess: async (data) => {
-      await saveRefreshToken(data.refresh_token)
-      useAuthStore.getState().setSession(data.access_token, data.user)
-      // Known right away, so that a new user goes to the onboarding without seeing Beranda first.
-      queryClient.setQueryData(['me'], data.user)
-    },
+    onSuccess: (data) => openSession(queryClient, data),
   })
 }

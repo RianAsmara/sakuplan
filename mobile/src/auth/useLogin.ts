@@ -1,7 +1,7 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { saveRefreshToken } from './secureTokens'
-import { useAuthStore } from './store'
+import { ApiError, errorBody, statusFromError } from '../api/errors'
+import { openSession } from './openSession'
 import type { components } from '../api/client'
 
 interface LoginInput {
@@ -10,18 +10,16 @@ interface LoginInput {
 }
 
 export function useLogin() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: LoginInput) => {
       try {
         const { data } = await api.post<components['schemas']['TokenPair']>('/v1/auth/login', input)
         return data
-      } catch {
-        throw new Error('invalid_credentials')
+      } catch (error) {
+        throw new ApiError('login_failed', statusFromError(error), errorBody(error))
       }
     },
-    onSuccess: async (data) => {
-      await saveRefreshToken(data.refresh_token)
-      useAuthStore.getState().setSession(data.access_token, data.user)
-    },
+    onSuccess: (data) => openSession(queryClient, data),
   })
 }

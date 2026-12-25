@@ -33,10 +33,13 @@ const (
 )
 
 type User struct {
-	ID            string
-	Email         string
-	DisplayName   string
-	PasswordHash  string
+	ID          string
+	Email       string
+	DisplayName string
+	// PasswordHash is empty for a user who registered with Google.
+	PasswordHash string
+	// GoogleSubject is the id of the linked Google account, or empty.
+	GoogleSubject string
 	Status        UserStatus
 	Role          UserRole
 	Currency      string

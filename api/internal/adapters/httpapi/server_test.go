@@ -36,6 +36,7 @@ func (testAccess) Parse(raw string, _ time.Time) (ports.AccessClaims, error) {
 }
 
 type testFixtures struct {
+	Google       *testkit.Google
 	Users        *testkit.Users
 	Accounts     *testkit.Accounts
 	Categories   *testkit.Categories
@@ -62,6 +63,7 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 	goals.Transactions = transactions
 	refresh := &testkit.Refresh{}
 	access := testAccess{}
+	google := &testkit.Google{}
 
 	audits := &testkit.Audits{}
 	auth, err := application.NewAuthService(users, sessions, audits, testkit.Hasher{}, access, refresh, ratelimit.NewMemory(5, 15*time.Minute), ratelimit.NewMemory(100, 15*time.Minute), testkit.UOW{}, clock, ids, 30*24*time.Hour)
@@ -81,6 +83,7 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 
 	server := NewServer(Services{
 		Auth:            auth,
+		Google:          application.NewGoogleAuthService(auth, google),
 		Profiles:        profileService,
 		Accounts:        accountService,
 		Categories:      categoryService,
@@ -94,9 +97,9 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 		Onboarding:      application.NewOnboardingService(users, accounts, categories, budgets, bills, goals, audits, accountService, billService, goalService, testkit.UOW{}, clock, ids),
 		NextBudget:      application.NewNextBudgetService(budgets, categories, bills, goals, transactions, clock),
 		Reporting:       reportingService,
-		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),
+		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, google, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),
 	}, access, ids, clock, nil, proxies, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return server, &testFixtures{Users: users, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals}
+	return server, &testFixtures{Google: google, Users: users, Accounts: accounts, Categories: categories, Transactions: transactions, Budgets: budgets, Bills: bills, Goals: goals}
 }
 
 func requestJSON(t *testing.T, app *fiber.App, method, path, token string, body any) (*http.Response, []byte) {

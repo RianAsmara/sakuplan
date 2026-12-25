@@ -78,20 +78,33 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (TokenPair
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("hash password: %w", err)
 	}
-	user := domain.User{ID: s.ids.New(), Email: in.Email, DisplayName: in.DisplayName, PasswordHash: hash, Status: domain.UserStatusActive, Role: domain.RoleUser, Currency: "IDR", Timezone: "Asia/Jakarta", Payday: 25, Onboarding: domain.OnboardingState{Status: domain.OnboardingPending}, AcceptedTermsVersion: in.AcceptedTermsVersion, AcceptedPrivacyVersion: in.AcceptedPrivacyVersion, CreatedAt: now, UpdatedAt: now}
+	user := newUser(s.ids.New(), in.Email, in.DisplayName, in.AcceptedTermsVersion, in.AcceptedPrivacyVersion, now)
+	user.PasswordHash = hash
+	return s.createUser(ctx, user, in.UserAgent, in.IPAddress, now)
+}
+
+func newUser(id, email, displayName, terms, privacy string, now time.Time) domain.User {
+	return domain.User{ID: id, Email: email, DisplayName: displayName, Status: domain.UserStatusActive, Role: domain.RoleUser, Currency: "IDR", Timezone: "Asia/Jakarta", Payday: 25, Onboarding: domain.OnboardingState{Status: domain.OnboardingPending}, AcceptedTermsVersion: terms, AcceptedPrivacyVersion: privacy, CreatedAt: now, UpdatedAt: now}
+}
+
+// createUser stores a new user and signs them in.
+func (s *AuthService) createUser(ctx context.Context, user domain.User, userAgent, ip string, now time.Time) (TokenPair, error) {
 	var pair TokenPair
-	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+	err := s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
 		created, err := s.users.Create(txctx, user)
 		if err != nil {
 			return err
 		}
-		pair, err = s.newSession(txctx, created, in.UserAgent, in.IPAddress, now)
+		pair, err = s.newSession(txctx, created, userAgent, ip, now)
 		if err != nil {
 			return err
 		}
 		return s.audit(txctx, created.ID, "user.registered", "user", created.ID, now)
 	})
-	return pair, err
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return pair, nil
 }
 
 // Login limits attempts per email and client address, and more loosely per
@@ -104,7 +117,7 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 	}
 	now := s.clock.Now()
 	address := addressKey(in.IPAddress)
-	limitKey := "login:" + in.Email + ":" + address
+	limitKey := loginLimitKey(in.Email, in.IPAddress)
 	// A success does not reset the address: with one account of their own, anybody
 	// could then keep guessing at the others.
 	if !s.addresses.Take(address, now) || !s.limiter.Take(limitKey, now) {
@@ -118,7 +131,11 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 	if err != nil {
 		return TokenPair{}, err
 	}
-	if s.hasher.Verify(user.PasswordHash, in.Password) != nil {
+	hash := user.PasswordHash
+	if hash == "" { // registered with Google: same work, always refused
+		hash = s.dummyHash
+	}
+	if s.hasher.Verify(hash, in.Password) != nil || user.PasswordHash == "" {
 		return TokenPair{}, s.denyLogin(ctx, domain.AuditEvent{ActorType: "user", ActorID: user.ID, TargetID: user.ID, Reason: "wrong_password"}, now)
 	}
 	if user.Status != domain.UserStatusActive {
@@ -148,6 +165,8 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (TokenPair, erro
 	_ = s.audit(ctx, user.ID, "session.login", "user", user.ID, now)
 	return pair, nil
 }
+
+func loginLimitKey(email, ip string) string { return "login:" + email + ":" + addressKey(ip) }
 
 // addressKey is what limits count an address under. One IPv6 customer gets a
 // whole /64 to choose addresses from, so that counts as one.

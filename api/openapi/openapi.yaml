@@ -97,6 +97,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  /v1/auth/google/challenge:
+    post:
+      security: []
+      tags: [Authentication]
+      operationId: googleChallenge
+      description: What the app needs to ask Google for an ID token. The nonce is valid for 10 minutes.
+      responses:
+        '200':
+          description: The challenge.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoogleChallenge' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/auth/google:
+    post:
+      security: []
+      tags: [Authentication]
+      operationId: googleSignIn
+      description: >-
+        Signs in with a Google ID token (AUTH-007). After GOOGLE_LINK_REQUIRED the
+        same token is sent again with the password of the account that has this
+        email, after GOOGLE_CONSENT_REQUIRED with the accepted versions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleSignInRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/TokenPair' }
+        '201': { $ref: '#/components/responses/TokenPair' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: GOOGLE_TOKEN_INVALID when a new sign-in at Google is needed, UNAUTHORIZED for a wrong password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409':
+          description: GOOGLE_LINK_REQUIRED, GOOGLE_CONSENT_REQUIRED, or GOOGLE_OTHER_ACCOUNT when the account with this email uses another Google account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503':
+          description: GOOGLE_UNAVAILABLE. Not set up, or Google's keys could not be read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
   /v1/auth/refresh:
     post:
       security: []
@@ -1030,6 +1078,20 @@ components:
       properties:
         email: { type: string, format: email, maxLength: 254 }
         password: { type: string, minLength: 1, maxLength: 128 }
+    GoogleChallenge:
+      type: object
+      required: [client_id, nonce]
+      properties:
+        client_id: { type: string }
+        nonce: { type: string }
+    GoogleSignInRequest:
+      type: object
+      required: [id_token]
+      properties:
+        id_token: { type: string, maxLength: 8192 }
+        password: { type: string, maxLength: 128 }
+        accepted_terms_version: { type: string, maxLength: 32 }
+        accepted_privacy_version: { type: string, maxLength: 32 }
     RefreshRequest:
       type: object
       required: [refresh_token]
@@ -1047,7 +1109,7 @@ components:
         ai_consent: { type: boolean }
     User:
       type: object
-      required: [id, email, display_name, status, role, currency, timezone, payday, minimum_buffer, ai_consent, onboarding_status]
+      required: [id, email, display_name, status, role, currency, timezone, payday, minimum_buffer, ai_consent, onboarding_status, has_password]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, format: email }
@@ -1060,6 +1122,7 @@ components:
         minimum_buffer: { $ref: '#/components/schemas/Money' }
         ai_consent: { type: boolean }
         onboarding_status: { type: string, enum: [pending, skipped, incomplete, completed] }
+        has_password: { type: boolean, description: False for a user who registered with Google. }
     TokenPair:
       type: object
       required: [access_token, access_expires_at, refresh_token, refresh_expires_at, user]
@@ -1540,16 +1603,18 @@ components:
           items: { $ref: '#/components/schemas/Goal' }
     StartOverRequest:
       type: object
-      required: [confirmation, password]
+      required: [confirmation]
       properties:
         confirmation: { type: string, const: KOSONGKAN }
-        password: { type: string, maxLength: 128, description: The current password. A wrong one returns 403. }
+        password: { type: string, maxLength: 128, description: The current password. A wrong one returns 403. Required when has_password. }
+        google_id_token: { type: string, maxLength: 8192, description: From a new sign-in with the linked Google account. Required without a password. }
     AccountDeletionRequest:
       type: object
-      required: [confirmation, password]
+      required: [confirmation]
       properties:
         confirmation: { type: string, const: HAPUS }
-        password: { type: string, maxLength: 128, description: The current password. A wrong one returns 403. }
+        password: { type: string, maxLength: 128, description: The current password. A wrong one returns 403. Required when has_password. }
+        google_id_token: { type: string, maxLength: 8192, description: From a new sign-in with the linked Google account. Required without a password. }
     AccountDeletion:
       type: object
       required: [status, scheduled_for]

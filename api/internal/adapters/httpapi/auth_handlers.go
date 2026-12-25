@@ -21,6 +21,46 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+type googleSignInRequest struct {
+	IDToken                string `json:"id_token"`
+	Password               string `json:"password"`
+	AcceptedTermsVersion   string `json:"accepted_terms_version"`
+	AcceptedPrivacyVersion string `json:"accepted_privacy_version"`
+}
+
+type googleChallengeResponse struct {
+	ClientID string `json:"client_id"`
+	Nonce    string `json:"nonce"`
+}
+
+func (s *Server) googleChallenge(c fiber.Ctx) error {
+	challenge, err := s.svc.Google.Challenge()
+	if err != nil {
+		return err
+	}
+	return c.JSON(googleChallengeResponse{ClientID: challenge.ClientID, Nonce: challenge.Nonce})
+}
+
+func (s *Server) googleSignIn(c fiber.Ctx) error {
+	var req googleSignInRequest
+	if err := c.Bind().Body(&req); err != nil || req.IDToken == "" {
+		return domain.ErrInvalidInput
+	}
+	pair, created, err := s.svc.Google.SignIn(c, application.GoogleSignInInput{
+		IDToken: req.IDToken, Password: req.Password,
+		AcceptedTermsVersion: req.AcceptedTermsVersion, AcceptedPrivacyVersion: req.AcceptedPrivacyVersion,
+		UserAgent: c.Get("User-Agent"), IPAddress: s.clientIP(c),
+	})
+	if err != nil {
+		return err
+	}
+	status := fiber.StatusOK
+	if created {
+		status = fiber.StatusCreated
+	}
+	return c.Status(status).JSON(mapTokenPair(pair))
+}
+
 type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }

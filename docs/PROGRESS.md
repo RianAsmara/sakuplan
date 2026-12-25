@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-26 — Google sign-in, new logo, moving splash screen
+
+- AUTH-007: `POST /v1/auth/google/challenge` and `POST /v1/auth/google`; the button is on the login and register screens. A user without
+  a password confirms "Hapus akun" and "Kosongkan data" with Google. Needs `GOOGLE_CLIENT_WEB_ID` on the server, and an Android OAuth
+  client with the package name and the SHA-1 of the release key.
+- AUTH-002: a wrong password no longer shows the message for a lost connection.
+- Logo "Saku Samping" (`docs/design/logo`) in the launcher icon and the splash screen; the splash is a native MotionLayout.
+- Migration 00011 (`users.google_subject`). Native code changed, so everyone needs the new APK once.
+- Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the known kinds of issues. The
+  splash was drawn frame by frame from its real layout files, not yet seen on a phone. Google sign-in was not yet tried with a real account.
+
 ## 2026-12-26 — Unfinished onboarding answers
 
 - ONB-004: "Lewati dulu" asks first once something was typed. Unfinished answers stay on the phone (secure storage, bound to the user,

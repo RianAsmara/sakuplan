@@ -9,6 +9,7 @@ type UserRepository interface {
 	Create(context.Context, User) (User, error)
 	GetByID(context.Context, string) (User, error)
 	GetByEmail(context.Context, string) (User, error)
+	GetByGoogleSubject(context.Context, string) (User, error)
 	// GetForUpdate locks the user until the surrounding unit of work ends.
 	GetForUpdate(context.Context, string) (User, error)
 	// UpdateProfile leaves BufferReleasedOn and Onboarding as they are.
@@ -26,6 +27,9 @@ type UserRepository interface {
 	StartOver(ctx context.Context, userID string, at time.Time) error
 	// SetPasswordHash returns ErrConflict unless the user is active.
 	SetPasswordHash(ctx context.Context, userID, hash string, at time.Time) error
+	// LinkGoogle returns ErrConflict unless the user is active and has no Google
+	// account yet, and when another user has this one.
+	LinkGoogle(ctx context.Context, userID, subject string, at time.Time) error
 	// Anonymize returns ErrConflict unless the user is awaiting deletion.
 	Anonymize(ctx context.Context, userID string, at time.Time) error
 }

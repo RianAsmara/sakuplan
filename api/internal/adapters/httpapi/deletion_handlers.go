@@ -9,8 +9,9 @@ import (
 )
 
 type accountDeletionRequest struct {
-	Confirmation string `json:"confirmation"`
-	Password     string `json:"password"`
+	Confirmation  string `json:"confirmation"`
+	Password      string `json:"password"`
+	GoogleIDToken string `json:"google_id_token"`
 }
 
 type accountDeletionResponse struct {
@@ -23,7 +24,7 @@ func (s *Server) requestAccountDeletion(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	scheduledFor, err := s.svc.Deletion.Request(c, userID(c), application.RequestDeletionInput{Confirmation: req.Confirmation, Password: req.Password})
+	scheduledFor, err := s.svc.Deletion.Request(c, userID(c), application.RequestDeletionInput{Confirmation: req.Confirmation, Password: req.Password, GoogleIDToken: req.GoogleIDToken})
 	if err != nil {
 		return err
 	}
@@ -35,7 +36,7 @@ func (s *Server) startOver(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrInvalidInput
 	}
-	user, err := s.svc.Deletion.StartOver(c, userID(c), application.RequestDeletionInput{Confirmation: req.Confirmation, Password: req.Password})
+	user, err := s.svc.Deletion.StartOver(c, userID(c), application.RequestDeletionInput{Confirmation: req.Confirmation, Password: req.Password, GoogleIDToken: req.GoogleIDToken})
 	if err != nil {
 		return err
 	}

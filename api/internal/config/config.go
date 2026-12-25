@@ -26,22 +26,24 @@ type Config struct {
 	AIBaseURL       string
 	AIAPIKey        string
 	AIModel         string
+	GoogleClientID  string
 	TrustedProxies  []netip.Prefix
 	ProxyHeader     string
 }
 
 func Load() (Config, error) {
 	cfg := Config{
-		Environment: value("APP_ENV", "development"),
-		HTTPAddress: value("HTTP_ADDRESS", ":8080"),
-		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		JWTSecret:   os.Getenv("JWT_SECRET"),
-		JWTIssuer:   value("JWT_ISSUER", "sakuplan-api"),
-		JWTAudience: value("JWT_AUDIENCE", "sakuplan-client"),
-		AIBaseURL:   value("AI_BASE_URL", "https://ai.sumopod.com/v1"),
-		AIAPIKey:    strings.TrimSpace(os.Getenv("SUMOPOD_API_KEY")),
-		AIModel:     value("AI_MODEL", "gpt-4o-mini"),
-		ProxyHeader: value("PROXY_HEADER", "X-Forwarded-For"),
+		Environment:    value("APP_ENV", "development"),
+		HTTPAddress:    value("HTTP_ADDRESS", ":8080"),
+		DatabaseURL:    strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWTSecret:      os.Getenv("JWT_SECRET"),
+		JWTIssuer:      value("JWT_ISSUER", "sakuplan-api"),
+		JWTAudience:    value("JWT_AUDIENCE", "sakuplan-client"),
+		AIBaseURL:      value("AI_BASE_URL", "https://ai.sumopod.com/v1"),
+		AIAPIKey:       strings.TrimSpace(os.Getenv("SUMOPOD_API_KEY")),
+		AIModel:        value("AI_MODEL", "gpt-4o-mini"),
+		GoogleClientID: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_WEB_ID")),
+		ProxyHeader:    value("PROXY_HEADER", "X-Forwarded-For"),
 	}
 	var err error
 	if cfg.DBMaxConns, err = int32Value("DB_MAX_CONNS", 10); err != nil {
@@ -72,6 +74,9 @@ func Load() (Config, error) {
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must contain at least 32 characters")
+	}
+	if cfg.GoogleClientID != "" && !strings.HasSuffix(cfg.GoogleClientID, ".apps.googleusercontent.com") {
+		return Config{}, errors.New("GOOGLE_CLIENT_WEB_ID must be a Google OAuth client id")
 	}
 	if cfg.AIAPIKey != "" && !validAIBaseURL(cfg.AIBaseURL, cfg.Environment) {
 		return Config{}, errors.New("AI_BASE_URL must be an https URL (http is allowed in development)")

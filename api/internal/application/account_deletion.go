@@ -26,6 +26,7 @@ type AccountDeletionService struct {
 	jobs     domain.JobRepository
 	audits   domain.AuditRepository
 	hasher   ports.PasswordHasher
+	google   ports.GoogleIdentityProvider
 	limiter  ports.AttemptLimiter
 	uow      ports.UnitOfWork
 	clock    ports.Clock
@@ -33,8 +34,8 @@ type AccountDeletionService struct {
 	grace    time.Duration
 }
 
-func NewAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, limiter ports.AttemptLimiter, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, grace time.Duration) *AccountDeletionService {
-	return &AccountDeletionService{users: users, sessions: sessions, data: data, jobs: jobs, audits: audits, hasher: hasher, limiter: limiter, uow: uow, clock: clock, ids: ids, grace: grace}
+func NewAccountDeletionService(users domain.UserRepository, sessions domain.SessionRepository, data domain.UserDataRepository, jobs domain.JobRepository, audits domain.AuditRepository, hasher ports.PasswordHasher, google ports.GoogleIdentityProvider, limiter ports.AttemptLimiter, uow ports.UnitOfWork, clock ports.Clock, ids ports.IDGenerator, grace time.Duration) *AccountDeletionService {
+	return &AccountDeletionService{users: users, sessions: sessions, data: data, jobs: jobs, audits: audits, hasher: hasher, google: google, limiter: limiter, uow: uow, clock: clock, ids: ids, grace: grace}
 }
 
 type accountDeletionPayload struct {
@@ -44,16 +45,19 @@ type accountDeletionPayload struct {
 type RequestDeletionInput struct {
 	Confirmation string
 	Password     string
+	// GoogleIDToken takes the place of the password for a user without one.
+	GoogleIDToken string
 }
 
 // Request signs the user out everywhere and schedules the purge. It returns
-// when the purge is due. The password is required because a stolen access token
+// when the purge is due. The password, or a new sign-in with Google for a user
+// without one, is required because a stolen access token
 // alone must not be enough to destroy an account.
 func (s *AccountDeletionService) Request(ctx context.Context, userID string, in RequestDeletionInput) (time.Time, error) {
-	if in.Confirmation != deletionConfirmation || in.Password == "" || len(in.Password) > 128 {
+	if in.Confirmation != deletionConfirmation || len(in.Password) > maxPasswordLength {
 		return time.Time{}, domain.ErrInvalidInput
 	}
-	if err := s.verifyPassword(ctx, userID, in.Password, "user.deletion_denied"); err != nil {
+	if err := s.verifyUser(ctx, userID, in, "user.deletion_denied"); err != nil {
 		return time.Time{}, err
 	}
 	payload, err := json.Marshal(accountDeletionPayload{UserID: userID})
@@ -93,10 +97,10 @@ func (s *AccountDeletionService) Request(ctx context.Context, userID string, in 
 // one: the login, the sessions, the name and the settings for AI stay. Doing it
 // twice is harmless.
 func (s *AccountDeletionService) StartOver(ctx context.Context, userID string, in RequestDeletionInput) (domain.User, error) {
-	if in.Confirmation != startOverConfirmation || in.Password == "" || len(in.Password) > 128 {
+	if in.Confirmation != startOverConfirmation || len(in.Password) > maxPasswordLength {
 		return domain.User{}, domain.ErrInvalidInput
 	}
-	if err := s.verifyPassword(ctx, userID, in.Password, "user.start_over_denied"); err != nil {
+	if err := s.verifyUser(ctx, userID, in, "user.start_over_denied"); err != nil {
 		return domain.User{}, err
 	}
 	var out domain.User
@@ -128,7 +132,7 @@ func (s *AccountDeletionService) StartOver(ctx context.Context, userID string, i
 	return out, nil
 }
 
-func (s *AccountDeletionService) verifyPassword(ctx context.Context, userID, password, denied string) error {
+func (s *AccountDeletionService) verifyUser(ctx context.Context, userID string, in RequestDeletionInput, denied string) error {
 	user, err := s.users.GetByID(ctx, userID)
 	if err != nil {
 		return err
@@ -136,13 +140,30 @@ func (s *AccountDeletionService) verifyPassword(ctx context.Context, userID, pas
 	if user.Status != domain.UserStatusActive {
 		return domain.ErrInactiveUser
 	}
+	if user.PasswordHash != "" && in.Password == "" || user.PasswordHash == "" && in.GoogleIDToken == "" {
+		return domain.ErrInvalidInput
+	}
 	now := s.clock.Now()
 	limitKey := domain.JobAccountDeletion + ":" + userID
 	if !s.limiter.Take(limitKey, now) {
 		return domain.ErrRateLimited
 	}
-	if s.hasher.Verify(user.PasswordHash, password) != nil {
-		if err = s.audits.Append(ctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: denied, TargetType: "user", TargetID: userID, Reason: "wrong_password", OccurredAt: now}); err != nil {
+	reason := ""
+	if user.PasswordHash != "" {
+		if s.hasher.Verify(user.PasswordHash, in.Password) != nil {
+			reason = "wrong_password"
+		}
+	} else {
+		identity, googleErr := s.google.Verify(ctx, in.GoogleIDToken, now)
+		if googleErr != nil && !errors.Is(googleErr, domain.ErrInvalidCredentials) {
+			return googleErr
+		}
+		if googleErr != nil || identity.Subject != user.GoogleSubject || !s.google.Use(identity, now) {
+			reason = "wrong_google_account"
+		}
+	}
+	if reason != "" {
+		if err = s.audits.Append(ctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: denied, TargetType: "user", TargetID: userID, Reason: reason, OccurredAt: now}); err != nil {
 			return err
 		}
 		return domain.ErrForbidden

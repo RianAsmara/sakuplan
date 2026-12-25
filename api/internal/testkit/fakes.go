@@ -79,7 +79,7 @@ func (r *Users) Create(_ context.Context, u domain.User) (domain.User, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, v := range r.ByID {
-		if v.Email == u.Email {
+		if v.Email == u.Email || (u.GoogleSubject != "" && v.GoogleSubject == u.GoogleSubject) {
 			return domain.User{}, domain.ErrConflict
 		}
 	}
@@ -104,6 +104,19 @@ func (r *Users) GetByEmail(_ context.Context, email string) (domain.User, error)
 		}
 	}
 	return domain.User{}, domain.ErrNotFound
+}
+func (r *Users) GetByGoogleSubject(_ context.Context, subject string) (domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, u := range r.ByID {
+		if u.GoogleSubject == subject {
+			return u, nil
+		}
+	}
+	return domain.User{}, domain.ErrNotFound
+}
+func (r *Users) LinkGoogle(_ context.Context, id, subject string, at time.Time) error {
+	return r.transition(id, domain.UserStatusActive, func(u *domain.User) { u.GoogleSubject, u.UpdatedAt = subject, at })
 }
 func (r *Users) UpdateProfile(_ context.Context, u domain.User) (domain.User, error) {
 	r.mu.Lock()

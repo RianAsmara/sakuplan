@@ -23,6 +23,7 @@ const (
 
 type Services struct {
 	Auth            *application.AuthService
+	Google          *application.GoogleAuthService
 	Profiles        *application.UserService
 	Accounts        *application.AccountService
 	Categories      *application.CategoryService
@@ -88,6 +89,8 @@ func (s *Server) routes() {
 	v1 := s.app.Group("/v1")
 	v1.Post("/auth/register", s.register)
 	v1.Post("/auth/login", s.login)
+	v1.Post("/auth/google/challenge", s.googleChallenge)
+	v1.Post("/auth/google", s.googleSignIn)
 	v1.Post("/auth/refresh", s.refresh)
 	v1.Post("/auth/logout", s.logout)
 
@@ -223,6 +226,8 @@ func (s *Server) errorHandler(c fiber.Ctx, err error) error {
 		status, code, message, details = fiber.StatusConflict, "BUDGET_SHORTFALL", shortfall.Error(), mapBudgetShortfall(shortfall)
 	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidAmount), errors.Is(err, domain.ErrSameAccountTransfer):
 		status, code, message = fiber.StatusBadRequest, "INVALID_REQUEST", err.Error()
+	case errors.Is(err, domain.ErrGoogleToken):
+		status, code, message = fiber.StatusUnauthorized, "GOOGLE_TOKEN_INVALID", "a new sign-in with Google is required"
 	case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, domain.ErrInvalidCredentials):
 		status, code, message = fiber.StatusUnauthorized, "UNAUTHORIZED", "authentication is required"
 	case errors.Is(err, domain.ErrForbidden), errors.Is(err, domain.ErrInactiveUser):
@@ -233,6 +238,14 @@ func (s *Server) errorHandler(c fiber.Ctx, err error) error {
 		status, code, message = fiber.StatusTooManyRequests, "RATE_LIMITED", err.Error()
 	case errors.Is(err, domain.ErrIdempotencyConflict):
 		status, code, message = fiber.StatusConflict, "IDEMPOTENCY_CONFLICT", err.Error()
+	case errors.Is(err, domain.ErrGoogleUnavailable):
+		status, code, message = fiber.StatusServiceUnavailable, "GOOGLE_UNAVAILABLE", domain.ErrGoogleUnavailable.Error()
+	case errors.Is(err, domain.ErrGoogleLinkRequired):
+		status, code, message = fiber.StatusConflict, "GOOGLE_LINK_REQUIRED", err.Error()
+	case errors.Is(err, domain.ErrGoogleConsentRequired):
+		status, code, message = fiber.StatusConflict, "GOOGLE_CONSENT_REQUIRED", err.Error()
+	case errors.Is(err, domain.ErrGoogleOtherAccount):
+		status, code, message = fiber.StatusConflict, "GOOGLE_OTHER_ACCOUNT", err.Error()
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrBudgetOverallocated):
 		status, code, message = fiber.StatusConflict, "CONFLICT", err.Error()
 	}

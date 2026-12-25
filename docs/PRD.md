@@ -296,6 +296,16 @@ The mobile app MUST store refresh credentials only in secure device storage. Tok
 
 Admin authentication MUST use separate authorization policies and SHOULD support MFA before production launch.
 
+### AUTH-007 Sign in with Google
+
+Users MUST be able to register and log in with a Google account. Email with a password stays available.
+
+- When the email already has an account, its password is asked once before Google is linked to it.
+- A linked user is recognised by Google's fixed account id (`sub`), never by the email.
+- A new user accepts the terms and the privacy policy before the account is created.
+- A user without a password confirms account deletion and starting over with a new sign-in at Google.
+- The API verifies the ID token itself: signature, issuer, audience, expiry and a nonce that it issued and accepts once.
+
 ---
 
 ## 8.2 User profile and preferences
@@ -332,7 +342,7 @@ Users MUST be able to request account deletion.
 - Login and mutation capabilities are disabled when deletion completes.
 - Legally or operationally required audit metadata may be retained in minimized form.
 - Deletion execution MUST be asynchronous and auditable.
-- Users MUST be able to erase their own records and start over without losing the login. It happens at once, needs the password, and is audited.
+- Users MUST be able to erase their own records and start over without losing the login. It happens at once, needs the password (or a new Google sign-in, AUTH-007), and is audited.
 
 ---
 

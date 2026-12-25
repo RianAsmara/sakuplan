@@ -22,6 +22,12 @@ func (r *UserRepo) GetForUpdate(c context.Context, id string) (domain.User, erro
 func (r *UserRepo) GetByEmail(c context.Context, e string) (domain.User, error) {
 	return r.s.GetUserByEmail(c, e)
 }
+func (r *UserRepo) GetByGoogleSubject(c context.Context, subject string) (domain.User, error) {
+	return r.s.GetUserByGoogleSubject(c, subject)
+}
+func (r *UserRepo) LinkGoogle(c context.Context, id, subject string, t time.Time) error {
+	return r.s.LinkUserToGoogle(c, id, subject, t)
+}
 func (r *UserRepo) SetOnboarding(c context.Context, id string, o domain.OnboardingState, at time.Time) error {
 	return r.s.SetOnboarding(c, id, o, at)
 }

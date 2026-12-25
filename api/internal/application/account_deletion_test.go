@@ -20,7 +20,7 @@ func TestAccountDeletionRequestAndPurge(t *testing.T) {
 	users, sessions, data, jobs, audits := testkit.NewUsers(), testkit.NewSessions(), &testkit.UserData{}, testkit.NewJobs(), &testkit.Audits{}
 	users.ByID["u1"] = domain.User{ID: "u1", Email: "u1@example.com", DisplayName: "U", PasswordHash: "hash:right", Status: domain.UserStatusActive}
 	sessions.ByID["s1"] = domain.RefreshSession{ID: "s1", UserID: "u1", FamilyID: "f1", ExpiresAt: now.Add(time.Hour)}
-	svc := application.NewAccountDeletionService(users, sessions, data, jobs, audits, testkit.Hasher{}, ratelimit.NewMemory(2, 15*time.Minute), testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{}, 720*time.Hour)
+	svc := application.NewAccountDeletionService(users, sessions, data, jobs, audits, testkit.Hasher{}, &testkit.Google{}, ratelimit.NewMemory(2, 15*time.Minute), testkit.UOW{}, testkit.Clock{Time: now}, &testkit.IDs{}, 720*time.Hour)
 
 	for _, confirmation := range []string{"", "hapus", " HAPUS"} {
 		if _, err := svc.Request(ctx, "u1", application.RequestDeletionInput{Confirmation: confirmation, Password: "right"}); !errors.Is(err, domain.ErrInvalidInput) {
@@ -66,7 +66,7 @@ func TestAccountDeletionWrongPasswordChangesNothing(t *testing.T) {
 	before := domain.User{ID: "u1", PasswordHash: "hash:right", Status: domain.UserStatusActive}
 	users.ByID["u1"] = before
 	sessions.ByID["s1"] = domain.RefreshSession{ID: "s1", UserID: "u1", FamilyID: "f1", ExpiresAt: clock.now.Add(time.Hour)}
-	svc := application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, jobs, audits, testkit.Hasher{}, ratelimit.NewMemory(2, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, 720*time.Hour)
+	svc := application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, jobs, audits, testkit.Hasher{}, &testkit.Google{}, ratelimit.NewMemory(2, 15*time.Minute), testkit.UOW{}, clock, &testkit.IDs{}, 720*time.Hour)
 	request := func(password string, want error) {
 		t.Helper()
 		if _, err := svc.Request(ctx, "u1", application.RequestDeletionInput{Confirmation: "HAPUS", Password: password}); !errors.Is(err, want) {

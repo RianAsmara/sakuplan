@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { getTokenValue, XStack, YStack } from 'tamagui'
 import { ApiError } from '../../src/api/errors'
 import { useLogin } from '../../src/auth/useLogin'
+import { GoogleSignIn } from '../../src/auth/GoogleSignIn'
 import { ErrorBanner } from '../../src/components/ErrorBanner'
 import { KeyboardScroll } from '../../src/components/KeyboardScroll'
 import { PasswordField } from '../../src/components/PasswordField'
@@ -42,59 +43,63 @@ export default function LoginScreen() {
           <Wordmark width="100%" maxWidth={440} alignSelf="center">SakuPlan</Wordmark>
 
           <YStack gap="$5" width="100%" maxWidth={440} alignSelf="center">
-            <YStack gap="$1">
-              <TabTitle accessibilityRole="header">Masuk</TabTitle>
-              <Body color="$kulit">Lihat rata-rata yang aman kamu belanjakan per hari.</Body>
-            </YStack>
-
-            {login.isError ? (
-              <ErrorBanner>{errorMessage}</ErrorBanner>
-            ) : null}
-
-            <YStack gap="$1">
-              <FieldLabel htmlFor="login-email">
-                Email
-              </FieldLabel>
-              <TextField
-                id="login-email"
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                textContentType="emailAddress"
-              />
-            </YStack>
-
-            <YStack gap="$1">
-              <FieldLabel htmlFor="login-password">
-                Kata sandi
-              </FieldLabel>
-              <PasswordField
-                id="login-password"
-                value={password}
-                onChangeText={setPassword}
-                textContentType="password"
-              />
-            </YStack>
-
-            <PrimaryButton
-              gap="$2"
-              opacity={canSubmit ? 1 : 0.5}
-              disabled={!canSubmit}
-              accessibilityState={{ disabled: !canSubmit }}
-              onPress={() => login.mutate({ email, password })}
+            <GoogleSignIn
+              title={
+                <YStack gap="$1">
+                  <TabTitle accessibilityRole="header">Masuk</TabTitle>
+                  <Body color="$kulit">Lihat rata-rata yang aman kamu belanjakan per hari.</Body>
+                </YStack>
+              }
             >
-              <ButtonLabel color="$putih">
-                {login.isPending ? 'Memuat...' : 'Masuk'}
-              </ButtonLabel>
-            </PrimaryButton>
+              {login.isError ? (
+                <ErrorBanner>{errorMessage}</ErrorBanner>
+              ) : null}
 
-            <XStack justifyContent="center" gap="$2">
-              <Meta>Belum punya akun?</Meta>
-              <InlineAction hitSlop={14} accessibilityRole="link" onPress={() => router.navigate('/(auth)/register')}>
-                Daftar
-              </InlineAction>
-            </XStack>
+              <YStack gap="$1">
+                <FieldLabel htmlFor="login-email">
+                  Email
+                </FieldLabel>
+                <TextField
+                  id="login-email"
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  textContentType="emailAddress"
+                />
+              </YStack>
+
+              <YStack gap="$1">
+                <FieldLabel htmlFor="login-password">
+                  Kata sandi
+                </FieldLabel>
+                <PasswordField
+                  id="login-password"
+                  value={password}
+                  onChangeText={setPassword}
+                  textContentType="password"
+                />
+              </YStack>
+
+              <PrimaryButton
+                gap="$2"
+                opacity={canSubmit ? 1 : 0.5}
+                disabled={!canSubmit}
+                accessibilityState={{ disabled: !canSubmit }}
+                onPress={() => login.mutate({ email, password })}
+              >
+                <ButtonLabel color="$putih">
+                  {login.isPending ? 'Memuat...' : 'Masuk'}
+                </ButtonLabel>
+              </PrimaryButton>
+
+              <XStack justifyContent="center" gap="$2">
+                <Meta>Belum punya akun?</Meta>
+                <InlineAction hitSlop={14} accessibilityRole="link" onPress={() => router.navigate('/(auth)/register')}>
+                  Daftar
+                </InlineAction>
+              </XStack>
+            </GoogleSignIn>
           </YStack>
         </FlowScreen>
       </KeyboardScroll>

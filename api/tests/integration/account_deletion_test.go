@@ -137,7 +137,7 @@ func TestPostgresAccountDeletion(t *testing.T) {
 		}
 	}
 	newService := func(audits domain.AuditRepository, at time.Time) *application.AccountDeletionService {
-		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), jobs, audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), store, fixedClock{now: at}, system.NewIDGenerator(), 720*time.Hour)
+		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), jobs, audits, testkit.Hasher{}, &testkit.Google{}, ratelimit.NewMemory(5, 15*time.Minute), store, fixedClock{now: at}, system.NewIDGenerator(), 720*time.Hour)
 	}
 	audits := postgres.NewAuditRepo(store)
 	confirmed := application.RequestDeletionInput{Confirmation: "HAPUS", Password: "strong-password"}
@@ -263,7 +263,7 @@ func TestPostgresStartOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := func(audits domain.AuditRepository) *application.AccountDeletionService {
-		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), postgres.NewJobRepo(store), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), store, clock, system.NewIDGenerator(), time.Hour)
+		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), postgres.NewJobRepo(store), audits, testkit.Hasher{}, &testkit.Google{}, ratelimit.NewMemory(5, 15*time.Minute), store, clock, system.NewIDGenerator(), time.Hour)
 	}
 	confirmed := application.RequestDeletionInput{Confirmation: "KOSONGKAN", Password: "strong-password"}
 

@@ -45,6 +45,26 @@ type AttemptLimiter interface {
 	Reset(key string)
 }
 
+// GoogleChallenge is what the app needs to ask Google for an ID token.
+type GoogleChallenge struct {
+	ClientID, Nonce string
+}
+
+// GoogleIdentity is what a verified ID token says. Only Subject identifies the
+// account; the email can change or pass to somebody else.
+type GoogleIdentity struct {
+	Subject, Email, Name, Nonce string
+	EmailVerified               bool
+}
+
+// GoogleIdentityProvider verifies ID tokens made for a challenge. Use marks the
+// token as spent and reports false when it already was.
+type GoogleIdentityProvider interface {
+	Challenge(now time.Time) (GoogleChallenge, error)
+	Verify(ctx context.Context, idToken string, now time.Time) (GoogleIdentity, error)
+	Use(identity GoogleIdentity, now time.Time) bool
+}
+
 type UnitOfWork interface {
 	WithinTransaction(context.Context, func(context.Context) error) error
 }

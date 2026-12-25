@@ -84,6 +84,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/google/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What the app needs to ask Google for an ID token. The nonce is valid for 10 minutes. */
+        post: operations["googleChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Signs in with a Google ID token (AUTH-007). After GOOGLE_LINK_REQUIRED the same token is sent again with the password of the account that has this email, after GOOGLE_CONSENT_REQUIRED with the accepted versions. */
+        post: operations["googleSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -875,6 +909,16 @@ export interface components {
             email: string;
             password: string;
         };
+        GoogleChallenge: {
+            client_id: string;
+            nonce: string;
+        };
+        GoogleSignInRequest: {
+            id_token: string;
+            password?: string;
+            accepted_terms_version?: string;
+            accepted_privacy_version?: string;
+        };
         RefreshRequest: {
             refresh_token: string;
         };
@@ -903,6 +947,8 @@ export interface components {
             ai_consent: boolean;
             /** @enum {string} */
             onboarding_status: "pending" | "skipped" | "incomplete" | "completed";
+            /** @description False for a user who registered with Google. */
+            has_password: boolean;
         };
         TokenPair: {
             access_token: string;
@@ -1322,14 +1368,18 @@ export interface components {
         StartOverRequest: {
             /** @constant */
             confirmation: "KOSONGKAN";
-            /** @description The current password. A wrong one returns 403. */
-            password: string;
+            /** @description The current password. A wrong one returns 403. Required when has_password. */
+            password?: string;
+            /** @description From a new sign-in with the linked Google account. Required without a password. */
+            google_id_token?: string;
         };
         AccountDeletionRequest: {
             /** @constant */
             confirmation: "HAPUS";
-            /** @description The current password. A wrong one returns 403. */
-            password: string;
+            /** @description The current password. A wrong one returns 403. Required when has_password. */
+            password?: string;
+            /** @description From a new sign-in with the linked Google account. Required without a password. */
+            google_id_token?: string;
         };
         AccountDeletion: {
             /** @constant */
@@ -1692,6 +1742,74 @@ export interface operations {
             401: components["responses"]["Error"];
             /** @description RATE_LIMITED. More than 5 attempts per email and client address, or 100 per client address, in 15 minutes. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    googleChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleChallenge"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    googleSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignInRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["TokenPair"];
+            201: components["responses"]["TokenPair"];
+            400: components["responses"]["Error"];
+            /** @description GOOGLE_TOKEN_INVALID when a new sign-in at Google is needed, UNAUTHORIZED for a wrong password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            403: components["responses"]["Error"];
+            /** @description GOOGLE_LINK_REQUIRED, GOOGLE_CONSENT_REQUIRED, or GOOGLE_OTHER_ACCOUNT when the account with this email uses another Google account. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["Error"];
+            /** @description GOOGLE_UNAVAILABLE. Not set up, or Google's keys could not be read. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -78,9 +78,18 @@ func (s *Store) SetUserPasswordHash(ctx context.Context, id, hash string, at tim
 	return mapError(err)
 }
 
+// LinkUserToGoogle lets a Google account sign in as an active user.
+func (s *Store) LinkUserToGoogle(ctx context.Context, id, subject string, at time.Time) error {
+	tag, err := s.db(ctx).Exec(ctx, `UPDATE users SET google_subject=$2,updated_at=$3 WHERE id=$1 AND status='active' AND google_subject IS NULL`, id, subject, at)
+	if err == nil && tag.RowsAffected() == 0 {
+		return domain.ErrConflict
+	}
+	return mapError(err)
+}
+
 // AnonymizeUser strips personal data from a user awaiting deletion.
 func (s *Store) AnonymizeUser(ctx context.Context, id string, at time.Time) error {
-	return s.updateOneUser(ctx, `UPDATE users SET status='deleted',email='deleted-'||id||'@deleted.invalid',display_name='',password_hash='',
+	return s.updateOneUser(ctx, `UPDATE users SET status='deleted',email='deleted-'||id||'@deleted.invalid',display_name='',password_hash='',google_subject=NULL,
 		currency=DEFAULT,timezone=DEFAULT,payday=DEFAULT,minimum_buffer=DEFAULT,ai_consent=DEFAULT,ai_consent_version=DEFAULT,ai_consent_at=NULL,buffer_released_on=NULL,onboarding_key=DEFAULT,onboarding_request_hash=DEFAULT,updated_at=$2
 		WHERE id=$1 AND status='deletion_pending'`, id, at)
 }
