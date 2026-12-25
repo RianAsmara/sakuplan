@@ -60,10 +60,11 @@ the newer migrations were additive. Otherwise also restore the backup made by th
 
 Before every deploy, and nightly from cron, to `~deploy/sakuplan-backups` (kept 14 days).
 
-The laptop copies the newest one every day at 09:00, or when it is next on: encrypted, compared with the server's checksum,
-kept 14 days in `~/.local/share/sakuplan-backups`. A desktop message appears when copying keeps failing. Set it up again with
-`bash deploy/staging/scripts/pull-backup.sh --install`; run that also after changing the script. The password is
-`~/.sakuplan-keys/backup.password`: **without it the copies cannot be read**, so keep it in a password manager as well.
+The laptop also makes its own backup of this database **and Noto's** every day at 09:00, or when it is next on: encrypted, compared
+with the server's checksum, kept 14 days in `~/backup-database/sakuplan` and `~/backup-database/noto`. A desktop message appears
+when it keeps failing. Set it up again with `bash deploy/staging/scripts/backup-to-laptop.sh --install`; run that also after changing
+the script. The password is `~/.sakuplan-keys/backup.password`: **without it the copies cannot be read**, so keep it in a password
+manager as well.
 
 To restore from a copy when the server's own backups are gone, decrypt it straight to the server:
 
@@ -71,6 +72,8 @@ To restore from a copy when the server's own backups are gone, decrypt it straig
 gpg --batch --pinentry-mode loopback --passphrase-file ~/.sakuplan-keys/backup.password -d <copy>.dump.gpg |
   ssh noto-staging 'umask 077; cat > ~/sakuplan-backups/from-laptop.dump'
 ```
+
+For Noto write it to a private folder and follow "Backups and restore" in Noto's own runbook.
 
 Restore with `scripts/restore-db.sh <file.dump>`:
 it prepares the dump in a separate database, takes passwords, deletions, suspensions, roles and AI consent over from the live one,
