@@ -29,3 +29,15 @@ func (s *Server) requestAccountDeletion(c fiber.Ctx) error {
 	}
 	return c.Status(fiber.StatusAccepted).JSON(accountDeletionResponse{Status: domain.UserStatusDeletionPending, ScheduledFor: scheduledFor})
 }
+
+func (s *Server) startOver(c fiber.Ctx) error {
+	var req accountDeletionRequest
+	if err := c.Bind().Body(&req); err != nil {
+		return domain.ErrInvalidInput
+	}
+	user, err := s.svc.Deletion.StartOver(c, userID(c), application.RequestDeletionInput{Confirmation: req.Confirmation, Password: req.Password})
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapUser(user))
+}

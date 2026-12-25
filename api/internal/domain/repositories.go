@@ -21,6 +21,9 @@ type UserRepository interface {
 	SetOnboarding(ctx context.Context, userID string, state OnboardingState, at time.Time) error
 	// RequestDeletion returns ErrConflict unless the user is active.
 	RequestDeletion(ctx context.Context, userID string, at time.Time) error
+	// StartOver puts the payday, buffer and onboarding back to those of a new
+	// user. It returns ErrConflict unless the user is active.
+	StartOver(ctx context.Context, userID string, at time.Time) error
 	// SetPasswordHash returns ErrConflict unless the user is active.
 	SetPasswordHash(ctx context.Context, userID, hash string, at time.Time) error
 	// Anonymize returns ErrConflict unless the user is awaiting deletion.

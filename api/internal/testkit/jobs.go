@@ -75,6 +75,7 @@ func (r *Jobs) Finish(_ context.Context, j domain.Job, at time.Time) error {
 // UserData records whose data was deleted.
 type UserData struct {
 	Deleted []string
+	Records []string // of whom only the records were deleted
 	Err     error
 }
 
@@ -84,6 +85,19 @@ func (r *UserData) DeleteAll(_ context.Context, userID string) error {
 	}
 	r.Deleted = append(r.Deleted, userID)
 	return nil
+}
+
+func (r *UserData) DeleteRecords(_ context.Context, userID string) error {
+	if r.Err == nil {
+		r.Records = append(r.Records, userID)
+	}
+	return r.Err
+}
+
+func (r *Users) StartOver(_ context.Context, id string, at time.Time) error {
+	return r.transition(id, domain.UserStatusActive, func(u *domain.User) {
+		u.Payday, u.MinimumBuffer, u.BufferReleasedOn, u.Onboarding, u.UpdatedAt = 25, 0, nil, domain.OnboardingState{Status: domain.OnboardingPending}, at
+	})
 }
 
 func (r *Users) RequestDeletion(_ context.Context, id string, at time.Time) error {

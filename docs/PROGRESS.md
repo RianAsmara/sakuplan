@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-26 — Start over
+
+- USER-004: `POST /v1/me/start-over` erases the user's own records in one transaction and opens the onboarding again; button in
+  Privasi & keamanan, after typing KOSONGKAN and the password. The login, sessions, name, AI consent, audit events and the count of
+  AI calls stay. Server backups keep the old records until they expire (14 days).
+- No migration. Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the known issues.
+
 ## 2026-12-26 — Text actions that swallowed the touch (Android)
 
 - Tapping exactly on the words "Hentikan tagihan", "Hapus akun", "Batalkan" (a payment), "Keluar" (a session), "Coba lagi" in a notice,

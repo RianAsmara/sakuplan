@@ -23,6 +23,7 @@ import {
   SectionHeading,
 } from '../../src/components/primitives'
 import { TextField } from '../../src/components/TextField'
+import { StartOver } from '../../src/profile/StartOver'
 import { useExportData } from '../../src/profile/useExportData'
 import { deviceNameFromUserAgent } from '../../src/sessions/deviceName'
 import { lastActiveLabel } from '../../src/sessions/lastActiveLabel'
@@ -252,6 +253,7 @@ export default function PrivacyScreen() {
     <AppScreen title="Privasi & keamanan" gap="$8" paddingTop={8}>
       <SessionsSection />
       <ExportSection />
+      <StartOver />
       <DeleteAccountSection />
     </AppScreen>
   )

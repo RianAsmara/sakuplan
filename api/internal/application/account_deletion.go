@@ -13,6 +13,10 @@ import (
 // deletionConfirmation is the word the user has to type to delete the account.
 const deletionConfirmation = "HAPUS"
 
+// startOverConfirmation is another word, so that one request is never taken for
+// the other.
+const startOverConfirmation = "KOSONGKAN"
+
 const accountDeletionMaxAttempts = 10
 
 type AccountDeletionService struct {
@@ -49,7 +53,7 @@ func (s *AccountDeletionService) Request(ctx context.Context, userID string, in 
 	if in.Confirmation != deletionConfirmation || in.Password == "" || len(in.Password) > 128 {
 		return time.Time{}, domain.ErrInvalidInput
 	}
-	if err := s.verifyPassword(ctx, userID, in.Password); err != nil {
+	if err := s.verifyPassword(ctx, userID, in.Password, "user.deletion_denied"); err != nil {
 		return time.Time{}, err
 	}
 	payload, err := json.Marshal(accountDeletionPayload{UserID: userID})
@@ -85,7 +89,46 @@ func (s *AccountDeletionService) Request(ctx context.Context, userID string, in 
 	return scheduledFor, nil
 }
 
-func (s *AccountDeletionService) verifyPassword(ctx context.Context, userID, password string) error {
+// StartOver erases everything the user entered and leaves the account as a new
+// one: the login, the sessions, the name and the settings for AI stay. Doing it
+// twice is harmless.
+func (s *AccountDeletionService) StartOver(ctx context.Context, userID string, in RequestDeletionInput) (domain.User, error) {
+	if in.Confirmation != startOverConfirmation || in.Password == "" || len(in.Password) > 128 {
+		return domain.User{}, domain.ErrInvalidInput
+	}
+	if err := s.verifyPassword(ctx, userID, in.Password, "user.start_over_denied"); err != nil {
+		return domain.User{}, err
+	}
+	var out domain.User
+	err := s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		// The lock holds back records that are being added at the same time.
+		user, err := s.users.GetForUpdate(txctx, userID)
+		if err != nil {
+			return err
+		}
+		if user.Status != domain.UserStatusActive {
+			return domain.ErrInactiveUser
+		}
+		now := s.clock.Now()
+		if err = s.data.DeleteRecords(txctx, userID); err != nil {
+			return err
+		}
+		if err = s.users.StartOver(txctx, userID, now); err != nil {
+			return err
+		}
+		if err = s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: "user.started_over", TargetType: "user", TargetID: userID, OccurredAt: now}); err != nil {
+			return err
+		}
+		out, err = s.users.GetByID(txctx, userID)
+		return err
+	})
+	if err != nil {
+		return domain.User{}, err
+	}
+	return out, nil
+}
+
+func (s *AccountDeletionService) verifyPassword(ctx context.Context, userID, password, denied string) error {
 	user, err := s.users.GetByID(ctx, userID)
 	if err != nil {
 		return err
@@ -99,7 +142,7 @@ func (s *AccountDeletionService) verifyPassword(ctx context.Context, userID, pas
 		return domain.ErrRateLimited
 	}
 	if s.hasher.Verify(user.PasswordHash, password) != nil {
-		if err = s.audits.Append(ctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: "user.deletion_denied", TargetType: "user", TargetID: userID, Reason: "wrong_password", OccurredAt: now}); err != nil {
+		if err = s.audits.Append(ctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: userID, Action: denied, TargetType: "user", TargetID: userID, Reason: "wrong_password", OccurredAt: now}); err != nil {
 			return err
 		}
 		return domain.ErrForbidden

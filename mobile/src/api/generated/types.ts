@@ -165,6 +165,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/start-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Erases everything the user entered, at once and for good, and opens the onboarding again. The login, sessions, name and AI consent stay. */
+        post: operations["startOver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions": {
         parameters: {
             query?: never;
@@ -1302,6 +1319,12 @@ export interface components {
             bills: components["schemas"]["Bill"][];
             goals: components["schemas"]["Goal"][];
         };
+        StartOverRequest: {
+            /** @constant */
+            confirmation: "KOSONGKAN";
+            /** @description The current password. A wrong one returns 403. */
+            password: string;
+        };
         AccountDeletionRequest: {
             /** @constant */
             confirmation: "HAPUS";
@@ -1800,6 +1823,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountDeletion"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    startOver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartOverRequest"];
+            };
+        };
+        responses: {
+            /** @description The user, as new. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
                 };
             };
             400: components["responses"]["Error"];

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/sakuplan/api/internal/domain"
@@ -37,8 +38,18 @@ type UserDataRepo struct{ s *Store }
 func NewUserDataRepo(s *Store) *UserDataRepo { return &UserDataRepo{s: s} }
 
 func (r *UserDataRepo) DeleteAll(ctx context.Context, userID string) error {
+	return r.delete(ctx, userID, userDataTables)
+}
+
+func (r *UserDataRepo) DeleteRecords(ctx context.Context, userID string) error {
+	return r.delete(ctx, userID, slices.DeleteFunc(slices.Clone(userDataTables), func(table string) bool {
+		return table == "ai_usage" || table == "refresh_sessions"
+	}))
+}
+
+func (r *UserDataRepo) delete(ctx context.Context, userID string, tables []string) error {
 	return r.s.WithinTransaction(ctx, func(txctx context.Context) error {
-		for _, table := range userDataTables {
+		for _, table := range tables {
 			if _, err := r.s.db(txctx).Exec(txctx, "DELETE FROM "+table+" WHERE user_id=$1", userID); err != nil {
 				return fmt.Errorf("delete %s: %w", table, err)
 			}
@@ -50,6 +61,12 @@ func (r *UserDataRepo) DeleteAll(ctx context.Context, userID string) error {
 // RequestUserDeletion moves an active user to deletion_pending.
 func (s *Store) RequestUserDeletion(ctx context.Context, id string, at time.Time) error {
 	return s.updateOneUser(ctx, `UPDATE users SET status='deletion_pending',updated_at=$2 WHERE id=$1 AND status='active'`, id, at)
+}
+
+// StartUserOver resets what the onboarding and the plan have set.
+func (s *Store) StartUserOver(ctx context.Context, id string, at time.Time) error {
+	return s.updateOneUser(ctx, `UPDATE users SET payday=DEFAULT,minimum_buffer=DEFAULT,buffer_released_on=NULL,onboarding_status=DEFAULT,onboarding_key=DEFAULT,onboarding_request_hash=DEFAULT,updated_at=$2
+		WHERE id=$1 AND status='active'`, id, at)
 }
 
 // SetUserPasswordHash replaces the password of an active user.

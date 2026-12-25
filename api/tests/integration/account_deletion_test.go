@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -244,5 +245,59 @@ func TestPostgresSetPasswordHash(t *testing.T) {
 	}
 	if err := users.SetPasswordHash(ctx, user.ID, "newer-hash", clock.now); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("user awaiting deletion: %v, want ErrConflict", err)
+	}
+}
+
+func TestPostgresStartOver(t *testing.T) {
+	pool, cleanup := startPostgresPool(t)
+	defer cleanup()
+	store, clock := postgres.NewStore(pool), fixedClock{now: time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC)}
+	ctx, users := context.Background(), postgres.NewUserRepo(store)
+	user, other := seedFullUser(t, store, clock, "again@example.com"), seedFullUser(t, store, clock, "other@example.com")
+	if _, err := pool.Exec(ctx, `UPDATE users SET payday=7,minimum_buffer=5000,buffer_released_on='2026-08-05',onboarding_status='completed',onboarding_key='k',onboarding_request_hash='h',ai_consent=true`); err != nil {
+		t.Fatal(err)
+	}
+	before, otherBefore := countUserRows(t, pool, user.ID), countUserRows(t, pool, other.ID)
+	otherUser, err := users.GetByID(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := func(audits domain.AuditRepository) *application.AccountDeletionService {
+		return application.NewAccountDeletionService(users, postgres.NewSessionRepo(store), postgres.NewUserDataRepo(store), postgres.NewJobRepo(store), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), store, clock, system.NewIDGenerator(), time.Hour)
+	}
+	confirmed := application.RequestDeletionInput{Confirmation: "KOSONGKAN", Password: "strong-password"}
+
+	// The last step fails: everything has to come back.
+	errAudit := errors.New("audit unavailable")
+	if _, err = service(failingAudits{errAudit}).StartOver(ctx, user.ID, confirmed); !errors.Is(err, errAudit) {
+		t.Fatalf("expected the audit error, got %v", err)
+	}
+	if got := countUserRows(t, pool, user.ID); !maps.Equal(got, before) {
+		t.Fatalf("a failure must roll back entirely: before %v, after %v", before, got)
+	}
+
+	for range 2 {
+		got, startErr := service(postgres.NewAuditRepo(store)).StartOver(ctx, user.ID, confirmed)
+		if startErr != nil {
+			t.Fatal(startErr)
+		}
+		if got.Payday != 25 || got.MinimumBuffer != 0 || got.BufferReleasedOn != nil || got.Onboarding != (domain.OnboardingState{Status: domain.OnboardingPending}) || got.Email != user.Email || got.DisplayName != user.DisplayName || !got.AIConsent || got.Status != domain.UserStatusActive {
+			t.Errorf("user after starting over: %+v", got)
+		}
+	}
+	for table, n := range countUserRows(t, pool, user.ID) {
+		want := 0
+		if table == "refresh_sessions" || table == "ai_usage" {
+			want = before[table]
+		}
+		if n != want {
+			t.Errorf("%s has %d rows, want %d", table, n, want)
+		}
+	}
+	if got := countUserRows(t, pool, other.ID); !maps.Equal(got, otherBefore) {
+		t.Errorf("another user's data changed: before %v, after %v", otherBefore, got)
+	}
+	if got, getErr := users.GetByID(ctx, other.ID); getErr != nil || !reflect.DeepEqual(got, otherUser) {
+		t.Errorf("another user changed: %+v, %v", got, getErr)
 	}
 }

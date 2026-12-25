@@ -332,6 +332,7 @@ Users MUST be able to request account deletion.
 - Login and mutation capabilities are disabled when deletion completes.
 - Legally or operationally required audit metadata may be retained in minimized form.
 - Deletion execution MUST be asynchronous and auditable.
+- Users MUST be able to erase their own records and start over without losing the login. It happens at once, needs the password, and is audited.
 
 ---
 

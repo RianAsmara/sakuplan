@@ -50,4 +50,7 @@ type JobRepository interface {
 type UserDataRepository interface {
 	// DeleteAll removes every row the user owns except audit events.
 	DeleteAll(ctx context.Context, userID string) error
+	// DeleteRecords erases what the user entered. Sessions stay, and so does the
+	// count of AI calls, or the daily limit could be undone.
+	DeleteRecords(ctx context.Context, userID string) error
 }

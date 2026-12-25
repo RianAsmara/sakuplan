@@ -53,5 +53,12 @@ for given, status in (({**answers, "living": None}, "incomplete"), (answers, "co
     if call(200, "GET", "/v1/me", None, token).get("onboarding_status") != status:
         failed = True
         print("FAIL onboarding is not", status)
+call(403, "POST", "/v1/me/start-over", {"confirmation": "KOSONGKAN", "password": "wrong-password"}, token)
+if call(200, "POST", "/v1/me/start-over", {"confirmation": "KOSONGKAN", "password": password}, token).get("onboarding_status") != "pending":
+    failed = True
+    print("FAIL onboarding is not open after starting over")
+if call(200, "GET", "/v1/accounts", None, token).get("data"):
+    failed = True
+    print("FAIL accounts are left after starting over")
 call(202, "POST", "/v1/me/deletion", {"confirmation": "HAPUS", "password": password}, token)
 sys.exit(failed)

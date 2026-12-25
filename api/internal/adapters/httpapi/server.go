@@ -96,6 +96,7 @@ func (s *Server) routes() {
 	secured.Get("/me", s.me)
 	secured.Put("/me", s.updateMe)
 	secured.Post("/me/deletion", s.requestAccountDeletion)
+	secured.Post("/me/start-over", s.startOver)
 	secured.Get("/sessions", s.listSessions)
 	secured.Delete("/sessions/:id", s.revokeSession)
 
