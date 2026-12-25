@@ -10,6 +10,8 @@
 - Migration 00011 (`users.google_subject`). Native code changed, so everyone needs the new APK once.
 - Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest pass; lint has only the known kinds of issues. The
   splash was drawn frame by frame from its real layout files, not yet seen on a phone. Google sign-in was not yet tried with a real account.
+- Release: Gradle output of the local splash module no longer changes the runtime version (`mobile/.fingerprintignore`); the release script had
+  refused the APK because of it.
 
 ## 2026-12-26 — Unfinished onboarding answers
 

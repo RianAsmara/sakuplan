@@ -1,0 +1,3 @@
+# Written by Gradle while the APK is built. Counting it changes the runtime version during the build.
+modules/*/android/build/**/*
+modules/*/android/.cxx/**/*
