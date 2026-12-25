@@ -52,6 +52,15 @@ func (s *Store) RequestUserDeletion(ctx context.Context, id string, at time.Time
 	return s.updateOneUser(ctx, `UPDATE users SET status='deletion_pending',updated_at=$2 WHERE id=$1 AND status='active'`, id, at)
 }
 
+// SetUserPasswordHash replaces the password of an active user.
+func (s *Store) SetUserPasswordHash(ctx context.Context, id, hash string, at time.Time) error {
+	tag, err := s.db(ctx).Exec(ctx, `UPDATE users SET password_hash=$2,updated_at=$3 WHERE id=$1 AND status='active'`, id, hash, at)
+	if err == nil && tag.RowsAffected() == 0 {
+		return domain.ErrConflict
+	}
+	return mapError(err)
+}
+
 // AnonymizeUser strips personal data from a user awaiting deletion.
 func (s *Store) AnonymizeUser(ctx context.Context, id string, at time.Time) error {
 	return s.updateOneUser(ctx, `UPDATE users SET status='deleted',email='deleted-'||id||'@deleted.invalid',display_name='',password_hash='',

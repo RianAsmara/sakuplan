@@ -18,6 +18,8 @@ type UserRepository interface {
 	RestoreBuffer(ctx context.Context, userID string, since, at time.Time) (bool, error)
 	// RequestDeletion returns ErrConflict unless the user is active.
 	RequestDeletion(ctx context.Context, userID string, at time.Time) error
+	// SetPasswordHash returns ErrConflict unless the user is active.
+	SetPasswordHash(ctx context.Context, userID, hash string, at time.Time) error
 	// Anonymize returns ErrConflict unless the user is awaiting deletion.
 	Anonymize(ctx context.Context, userID string, at time.Time) error
 }

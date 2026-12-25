@@ -32,6 +32,9 @@ func (r *UserRepo) UpdateProfile(c context.Context, v domain.User) (domain.User,
 func (r *UserRepo) RequestDeletion(c context.Context, id string, t time.Time) error {
 	return r.s.RequestUserDeletion(c, id, t)
 }
+func (r *UserRepo) SetPasswordHash(c context.Context, id, hash string, t time.Time) error {
+	return r.s.SetUserPasswordHash(c, id, hash, t)
+}
 func (r *UserRepo) Anonymize(c context.Context, id string, t time.Time) error {
 	return r.s.AnonymizeUser(c, id, t)
 }

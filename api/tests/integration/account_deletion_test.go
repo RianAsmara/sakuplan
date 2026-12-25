@@ -222,3 +222,27 @@ func TestPostgresAccountDeletion(t *testing.T) {
 		t.Fatalf("another user changed: %+v, error %v", u, getErr)
 	}
 }
+
+func TestPostgresSetPasswordHash(t *testing.T) {
+	pool, cleanup := startPostgresPool(t)
+	defer cleanup()
+	store, clock := postgres.NewStore(pool), fixedClock{now: time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC)}
+	ctx := context.Background()
+	user := seedFullUser(t, store, clock, "password@example.com")
+	other := seedFullUser(t, store, clock, "other-password@example.com")
+	users := postgres.NewUserRepo(store)
+	if err := users.SetPasswordHash(ctx, user.ID, "new-hash", clock.now); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{user.ID: true, other.ID: false} {
+		if got, err := users.GetByID(ctx, id); err != nil || (got.PasswordHash == "new-hash") != want {
+			t.Errorf("user %s: changed = %v, want %v (%v)", id, !want, want, err)
+		}
+	}
+	if err := users.RequestDeletion(ctx, user.ID, clock.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.SetPasswordHash(ctx, user.ID, "newer-hash", clock.now); !errors.Is(err, domain.ErrConflict) {
+		t.Errorf("user awaiting deletion: %v, want ErrConflict", err)
+	}
+}

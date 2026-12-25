@@ -42,6 +42,15 @@ nc -zv <vps-ip> 5432 8080                                                    # r
 
 `smoke.py` creates an account at example.test and asks for its deletion; the worker removes it after 30 days.
 
+## Forgotten password
+
+The app has no reset yet. After checking who is asking, run in your own terminal (it asks for the new password, ends
+the user's sessions and leaves an audit event):
+
+```bash
+ssh -t noto-staging bash sakuplan/deploy/staging/scripts/set-password.sh <email>
+```
+
 ## Roll back
 
 `docker tag sakuplan-api:<previous-commit> sakuplan-api:staging && docker compose up -d` on the server works only if

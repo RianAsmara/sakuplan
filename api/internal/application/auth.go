@@ -12,6 +12,11 @@ import (
 	"github.com/sakuplan/api/internal/ports"
 )
 
+const (
+	minPasswordLength = 12
+	maxPasswordLength = 128
+)
+
 type AuthService struct {
 	users      domain.UserRepository
 	sessions   domain.SessionRepository
@@ -59,7 +64,7 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (TokenPair
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.AcceptedTermsVersion = strings.TrimSpace(in.AcceptedTermsVersion)
 	in.AcceptedPrivacyVersion = strings.TrimSpace(in.AcceptedPrivacyVersion)
-	if in.Email == "" || len(in.Email) > 254 || !strings.Contains(in.Email, "@") || len(in.Password) < 12 || len(in.Password) > 128 || in.DisplayName == "" || len(in.DisplayName) > 100 {
+	if in.Email == "" || len(in.Email) > 254 || !strings.Contains(in.Email, "@") || len(in.Password) < minPasswordLength || len(in.Password) > maxPasswordLength || in.DisplayName == "" || len(in.DisplayName) > 100 {
 		return TokenPair{}, domain.ValidationError{Fields: []domain.FieldError{{Field: "credentials", Message: "valid email, display name, and password of at least 12 characters are required"}}}
 	}
 	if in.AcceptedTermsVersion == "" || len(in.AcceptedTermsVersion) > 32 || in.AcceptedPrivacyVersion == "" || len(in.AcceptedPrivacyVersion) > 32 {
@@ -197,6 +202,32 @@ func (s *AuthService) Logout(ctx context.Context, plain string) error {
 
 func (s *AuthService) LogoutAll(ctx context.Context, userID string) error {
 	return s.sessions.RevokeAllForUser(ctx, userID, s.clock.Now())
+}
+
+// SetPassword is for the operator of the server: no client can reach it. It ends
+// every session of the user.
+func (s *AuthService) SetPassword(ctx context.Context, email, password string) error {
+	if len(password) < minPasswordLength || len(password) > maxPasswordLength {
+		return domain.ValidationError{Fields: []domain.FieldError{{Field: "password", Message: "password of 12 to 128 characters is required"}}}
+	}
+	user, err := s.users.GetByEmail(ctx, domain.NormalizeEmail(email))
+	if err != nil {
+		return err
+	}
+	hash, err := s.hasher.Hash(password)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	now := s.clock.Now()
+	return s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
+		if err := s.users.SetPasswordHash(txctx, user.ID, hash, now); err != nil {
+			return err
+		}
+		if err := s.sessions.RevokeAllForUser(txctx, user.ID, now); err != nil {
+			return err
+		}
+		return s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "operator", Action: "user.password_reset", TargetType: "user", TargetID: user.ID, OccurredAt: now})
+	})
 }
 
 func (s *AuthService) newSession(ctx context.Context, user domain.User, userAgent, ip string, now time.Time) (TokenPair, error) {

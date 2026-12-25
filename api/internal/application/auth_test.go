@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -307,5 +308,46 @@ func TestRegisterLimitsAnAddress(t *testing.T) {
 	}
 	if err := register(4, "10.0.0.2"); err != nil {
 		t.Errorf("another address: %v", err)
+	}
+}
+
+func TestSetPassword(t *testing.T) {
+	ctx := context.Background()
+	svc, users, audits, _ := loginFixture()
+	login := func(password string) (application.TokenPair, error) {
+		return svc.Login(ctx, application.LoginInput{Email: "rian@example.com", Password: password})
+	}
+	old, err := login("right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.SetPassword(ctx, "rian@example.com", "too-short"); err == nil {
+		t.Error("accepted a password under 12 characters")
+	}
+	if err = svc.SetPassword(ctx, "nobody@example.com", "a-new-long-password"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("unknown email: %v, want ErrNotFound", err)
+	}
+	if err = svc.SetPassword(ctx, " Rian@Example.com ", "a-new-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = login("right"); err == nil {
+		t.Error("the old password still works")
+	}
+	if _, err = login("a-new-long-password"); err != nil {
+		t.Errorf("the new password: %v", err)
+	}
+	if _, err = svc.Refresh(ctx, old.RefreshToken, "", ""); err == nil {
+		t.Error("a session from before still works")
+	}
+	if !slices.ContainsFunc(audits.Events, func(e domain.AuditEvent) bool {
+		return e.Action == "user.password_reset" && e.ActorType == "operator" && e.TargetID == "u1"
+	}) {
+		t.Error("no audit event")
+	}
+	suspended := users.ByID["u1"]
+	suspended.Status = domain.UserStatusSuspended
+	users.ByID["u1"] = suspended
+	if err = svc.SetPassword(ctx, "rian@example.com", "a-new-long-password"); !errors.Is(err, domain.ErrConflict) {
+		t.Errorf("suspended user: %v, want ErrConflict", err)
 	}
 }
