@@ -261,6 +261,21 @@ func (r *Accounts) Get(_ context.Context, u, id string) (domain.FinancialAccount
 	}
 	return a, nil
 }
+func (r *Accounts) GetForEntry(ctx context.Context, u, id string) (domain.FinancialAccount, error) {
+	return r.Get(ctx, u, id)
+}
+func (r *Accounts) GetForUpdate(ctx context.Context, u, id string) (domain.FinancialAccount, error) {
+	return r.Get(ctx, u, id)
+}
+func (r *Accounts) Restore(_ context.Context, u, id string, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if a, ok := r.ByID[id]; ok && a.UserID == u {
+		a.ArchivedAt = nil
+		r.ByID[id] = a
+	}
+	return nil
+}
 func (r *Accounts) List(_ context.Context, u string, arch bool) ([]domain.FinancialAccount, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -275,6 +290,7 @@ func (r *Accounts) List(_ context.Context, u string, arch bool) ([]domain.Financ
 func (r *Accounts) Update(_ context.Context, a domain.FinancialAccount) (domain.FinancialAccount, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.Balances[a.ID] += a.InitialBalance - r.ByID[a.ID].InitialBalance
 	r.ByID[a.ID] = a
 	return a, nil
 }
@@ -624,6 +640,14 @@ func (r *Bills) withPaidDueDates(b domain.RecurringBill) domain.RecurringBill {
 	}
 	slices.SortFunc(b.PaidDueDates, time.Time.Compare)
 	return b
+}
+func (r *Bills) MoveToAccount(_ context.Context, u, from, to string, _ time.Time) error {
+	for i := range r.Items {
+		if r.Items[i].UserID == u && r.Items[i].AccountID == from {
+			r.Items[i].AccountID = to
+		}
+	}
+	return nil
 }
 func (r *Bills) SetActive(_ context.Context, u, id string, active bool, today, at time.Time) (bool, error) {
 	for i := range r.Items {

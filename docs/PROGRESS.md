@@ -17,6 +17,14 @@
 - Release builds need `EXPO_PUBLIC_API_URL`.
 - Checked: tsc, lint and 227 Jest tests. Not checked on a phone or against a live API.
 
+## 2026-12-25 — Edit, delete and restore accounts; keyboard
+
+- ACC-002: name, type and opening balance of an account can be corrected (`PUT /v1/accounts/{id}`).
+- ACC-004: deleting archives (`POST /v1/accounts/{id}/archive`) and asks where the money and the bills go; `/restore` brings the account back. The old `DELETE /v1/accounts/{id}` asked nothing and is gone. Rules and decision: `docs/FINANCIAL_RULES.md`.
+- Booking on an account and deleting it now wait for each other, so no money lands on an account being deleted.
+- No migration. Android: the focused field stays above the keyboard (`KeyboardScroll`).
+- Checks: vet, race, full integration suite, vulnerability check, tsc, eslint, jest all pass; lint has only the known issues.
+
 ## 2026-12-25 — Public address, stable Android app, password tool
 
 - Stable app: `python3 mobile/scripts/release_android.py --apk` builds a signed APK and puts it on `/unduh/`; without `--apk` it publishes only a signed update. Changes to native code need a new APK.

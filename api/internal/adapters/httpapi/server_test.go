@@ -68,7 +68,7 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 		panic(err)
 	}
 	profileService := application.NewUserService(users, audits, clock, ids)
-	accountService := application.NewAccountService(accounts, clock, ids)
+	accountService := application.NewAccountService(accounts, bills, transactions, audits, testkit.UOW{}, clock, ids)
 	categoryService := application.NewCategoryService(categories, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, testkit.UOW{}, clock, ids)
 	budgetService := application.NewBudgetService(budgets, categories, bills, audits, testkit.UOW{}, clock, ids)

@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Plus } from '@tamagui/lucide-icons-2'
 import { YStack } from 'tamagui'
 import { AddAccountCard } from '../../../src/accounts/AddAccountCard'
-import { useAccounts } from '../../../src/accounts/useAccounts'
+import { useAccounts, useAllAccounts } from '../../../src/accounts/useAccounts'
 import { useCategories } from '../../../src/categories/useCategories'
 import { TabHeader } from '../../../src/components/AppHeader'
 import { AppScreen } from '../../../src/components/AppScreen'
@@ -21,6 +21,8 @@ export default function TransactionsScreen() {
   const adding = opened ?? (catat === 'income' ? 'income' : null)
   const accounts = useAccounts()
   const hasAccounts = (accounts.data?.length ?? 0) > 0
+  // The history outlives the accounts it was written from.
+  const hadAccounts = (useAllAccounts().data?.length ?? 0) > 0
 
   function closeForm() {
     setAdding(null)
@@ -49,8 +51,8 @@ export default function TransactionsScreen() {
           ) : undefined
         }
       />
-      {hasAccounts ? (
-        <History onAdd={() => setAdding('expense')} />
+      {hasAccounts || hadAccounts ? (
+        <History onAdd={() => (hasAccounts ? setAdding('expense') : router.push('/(app)/accounts'))} />
       ) : accounts.isError ? (
         <ErrorState
           what="akun"
@@ -67,7 +69,7 @@ export default function TransactionsScreen() {
 }
 
 function History({ onAdd }: { onAdd: () => void }) {
-  const accounts = useAccounts()
+  const accounts = useAllAccounts()
   const categories = useCategories()
   const transactions = useInfiniteTransactions()
   const items = transactions.data?.pages.flatMap((page) => page.data) ?? []

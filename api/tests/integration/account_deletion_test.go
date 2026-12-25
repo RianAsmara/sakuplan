@@ -51,7 +51,7 @@ func seedFullUser(t *testing.T, store *postgres.Store, clock fixedClock, email s
 	must(err)
 	user := pair.User
 
-	account, err := application.NewAccountService(accounts, clock, ids).Create(ctx, user.ID, application.CreateAccountInput{Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 1_000_000, Spendable: true})
+	account, err := application.NewAccountService(accounts, postgres.NewBillRepo(store), postgres.NewTransactionRepo(store), postgres.NewAuditRepo(store), store, clock, ids).Create(ctx, user.ID, application.CreateAccountInput{Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 1_000_000, Spendable: true})
 	must(err)
 	category, err := categories.Create(ctx, domain.Category{ID: ids.New(), UserID: user.ID, Name: "Kopi", Kind: domain.CategoryExpense, CreatedAt: clock.now, UpdatedAt: clock.now})
 	must(err)

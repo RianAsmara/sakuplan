@@ -51,7 +51,7 @@ func newInboxSetup(t *testing.T, store *postgres.Store, now time.Time) *inboxSet
 		users: postgres.NewUserRepo(store), accounts: postgres.NewAccountRepo(store), categories: postgres.NewCategoryRepo(store), transactions: postgres.NewTransactionRepo(store),
 		budgets: postgres.NewBudgetRepo(store), bills: postgres.NewBillRepo(store), goals: postgres.NewGoalRepo(store), inbox: postgres.NewNotificationRepo(store), suggestions: postgres.NewSuggestionRepo(store)}
 	s.user = createUser(t, s.users, s.ids, now.AddDate(-1, 0, 0))
-	cash, err := application.NewAccountService(s.accounts, s.clock, s.ids).Create(context.Background(), s.user.ID, application.CreateAccountInput{Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 4_000_000, Spendable: true})
+	cash, err := application.NewAccountService(s.accounts, postgres.NewBillRepo(store), postgres.NewTransactionRepo(store), postgres.NewAuditRepo(store), store, s.clock, s.ids).Create(context.Background(), s.user.ID, application.CreateAccountInput{Name: "Cash", Type: domain.AccountCash, Currency: "IDR", InitialBalance: 4_000_000, Spendable: true})
 	if err != nil {
 		t.Fatal(err)
 	}

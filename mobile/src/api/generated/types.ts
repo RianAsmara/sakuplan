@@ -276,9 +276,48 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getAccount"];
-        put?: never;
+        /** @description Corrects an account as if it had been entered this way from the start (ACC-002). A new initial balance shifts the balance by the difference. */
+        put: operations["updateAccount"];
         post?: never;
-        delete: operations["archiveAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Takes an account out of use and keeps its history (ACC-004). Archiving an archived account changes nothing, so the request needs no idempotency key. Answers 409 and changes nothing when the balance is no longer the expected one, an active bill has no other account to pay it, or a receiving account is archived. */
+        post: operations["archiveAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Brings an archived account back with everything it held. */
+        post: operations["restoreAccount"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -796,6 +835,29 @@ export interface components {
             currency: string;
             initial_balance: components["schemas"]["Money"];
             spendable: boolean;
+        };
+        UpdateAccountRequest: {
+            name: string;
+            type: components["schemas"]["AccountType"];
+            initial_balance: components["schemas"]["Money"];
+            spendable: boolean;
+        };
+        ArchiveAccountRequest: {
+            /**
+             * Format: int64
+             * @description The balance the user saw. Can be negative.
+             */
+            expected_balance: number;
+            /**
+             * Format: uuid
+             * @description Receives what is left. Without it the money stays on the archived account and is no longer liquid. Only for a balance above zero.
+             */
+            move_balance_to_account_id?: string;
+            /**
+             * Format: uuid
+             * @description Pays the bills from now on. Required while the account pays an active bill.
+             */
+            move_bills_to_account_id?: string;
         };
         Account: components["schemas"]["CreateAccountRequest"] & {
             /** Format: uuid */
@@ -1711,7 +1773,65 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    updateAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     archiveAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Archived account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    restoreAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -1722,13 +1842,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Account archived. */
-            204: {
+            /** @description Account in use again. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
             };
+            404: components["responses"]["Error"];
         };
     };
     getAccountBalance: {

@@ -55,7 +55,7 @@ func (s *TransactionService) Create(ctx context.Context, userID string, in Creat
 		in.OccurredAt = s.clock.Now()
 	}
 	return idempotent(ctx, s.txs, s.uow, idempotencyKey{userID, operation, in.IdempotencyKey, hash}, sameTransaction, func(txctx context.Context, created *domain.Transaction) error {
-		source, err := s.accounts.Get(txctx, userID, in.AccountID)
+		source, err := s.accounts.GetForEntry(txctx, userID, in.AccountID)
 		if err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func (s *TransactionService) Create(ctx context.Context, userID string, in Creat
 			if in.DestinationID == "" || in.DestinationID == in.AccountID {
 				return domain.ErrSameAccountTransfer
 			}
-			destination, err := s.accounts.Get(txctx, userID, in.DestinationID)
+			destination, err := s.accounts.GetForEntry(txctx, userID, in.DestinationID)
 			if err != nil {
 				return err
 			}

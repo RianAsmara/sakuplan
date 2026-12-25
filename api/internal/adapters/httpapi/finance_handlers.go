@@ -53,11 +53,50 @@ func (s *Server) getAccountBalance(c fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{"account_id": c.Params("id"), "balance": v})
 }
-func (s *Server) archiveAccount(c fiber.Ctx) error {
-	if err := s.svc.Accounts.Archive(c, userID(c), c.Params("id")); err != nil {
+
+type updateAccountRequest struct {
+	Name           string             `json:"name"`
+	Type           domain.AccountType `json:"type"`
+	InitialBalance *domain.Money      `json:"initial_balance"`
+	Spendable      *bool              `json:"spendable"`
+}
+
+func (s *Server) updateAccount(c fiber.Ctx) error {
+	var req updateAccountRequest
+	if err := c.Bind().Body(&req); err != nil || req.InitialBalance == nil || req.Spendable == nil {
+		return domain.ErrInvalidInput
+	}
+	v, err := s.svc.Accounts.Update(c, userID(c), c.Params("id"), application.UpdateAccountInput{Name: req.Name, Type: req.Type, InitialBalance: *req.InitialBalance, Spendable: *req.Spendable})
+	if err != nil {
 		return err
 	}
-	return c.SendStatus(fiber.StatusNoContent)
+	return c.JSON(mapAccount(v))
+}
+
+type archiveAccountRequest struct {
+	ExpectedBalance *domain.Money `json:"expected_balance"`
+	MoveBalanceTo   string        `json:"move_balance_to_account_id"`
+	MoveBillsTo     string        `json:"move_bills_to_account_id"`
+}
+
+func (s *Server) archiveAccount(c fiber.Ctx) error {
+	var req archiveAccountRequest
+	if err := c.Bind().Body(&req); err != nil || req.ExpectedBalance == nil {
+		return domain.ErrInvalidInput
+	}
+	v, err := s.svc.Accounts.Archive(c, userID(c), c.Params("id"), application.ArchiveAccountInput{ExpectedBalance: *req.ExpectedBalance, MoveBalanceTo: req.MoveBalanceTo, MoveBillsTo: req.MoveBillsTo})
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapAccount(v))
+}
+
+func (s *Server) restoreAccount(c fiber.Ctx) error {
+	v, err := s.svc.Accounts.Restore(c, userID(c), c.Params("id"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(mapAccount(v))
 }
 
 type createCategoryRequest struct {

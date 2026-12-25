@@ -46,6 +46,8 @@ borders, no accent bar on one side of a box.
 - Marking a bill paid can be undone on the spot.
 - An action that frees reserved money (stop a bill, archive a goal, release the buffer) uses `ConfirmAction` and first
   says what happens to that money.
+- Deleting an account (`DeleteAccount`) asks where its money and bills go, with no answer filled in, and says what the
+  answer does to safe-to-spend.
 
 ## Wording of figures
 

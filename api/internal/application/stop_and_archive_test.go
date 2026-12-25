@@ -24,8 +24,10 @@ func TestStopAndStartABill(t *testing.T) {
 	ctx := context.Background()
 	user := domain.User{ID: "u1", Timezone: "Asia/Jakarta"}
 	clock := &testkit.Clock{Time: time.Date(2026, 8, 4, 17, 30, 0, 0, time.UTC)} // 5 August in Jakarta
-	audits, bills := &testkit.Audits{}, &testkit.Bills{Items: []domain.RecurringBill{{ID: "b1", UserID: "u1", Amount: 100, DueDay: 5, Active: true, CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}}}
-	svc := application.NewBillService(bills, testkit.NewAccounts(), testkit.NewCategories(), testkit.NewTransactions(nil), audits, testkit.UOW{}, clock, &testkit.IDs{})
+	audits, bills := &testkit.Audits{}, &testkit.Bills{Items: []domain.RecurringBill{{ID: "b1", UserID: "u1", AccountID: "a1", Amount: 100, DueDay: 5, Active: true, CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}}}
+	accounts := testkit.NewAccounts()
+	accounts.ByID["a1"] = domain.FinancialAccount{ID: "a1", UserID: "u1"}
+	svc := application.NewBillService(bills, accounts, testkit.NewCategories(), testkit.NewTransactions(nil), audits, testkit.UOW{}, clock, &testkit.IDs{})
 
 	for name, call := range map[string]func() error{
 		"another user's bill": func() error { _, err := svc.SetActive(ctx, domain.User{ID: "u2"}, "b1", false); return err },

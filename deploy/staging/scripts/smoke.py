@@ -31,8 +31,14 @@ call(201, "POST", "/v1/auth/register", {"email": mail, "password": password, "di
                                         "accepted_terms_version": "smoke", "accepted_privacy_version": "smoke"})
 call(401, "POST", "/v1/auth/login", {"email": mail, "password": "wrong-password"})
 token = call(200, "POST", "/v1/auth/login", {"email": mail, "password": password}).get("access_token")
-key = {"Idempotency-Key": str(uuid.uuid4())}
-call(201, "POST", "/v1/accounts", {"name": "Kas", "type": "cash", "opening_balance": 1000000, "currency": "IDR"}, token, key)
+ids = [call(201, "POST", "/v1/accounts", {"name": n, "type": "cash", "initial_balance": 1000000, "spendable": True}, token).get("id")
+       for n in ("Kas", "Dompet")]
+call(200, "PUT", f"/v1/accounts/{ids[1]}", {"name": "Dompet", "type": "cash", "initial_balance": 1500000, "spendable": True}, token)
+call(200, "POST", f"/v1/accounts/{ids[1]}/archive", {"expected_balance": 1500000, "move_balance_to_account_id": ids[0]}, token)
+if call(200, "GET", f"/v1/accounts/{ids[0]}/balance", None, token).get("balance") != 2500000:
+    failed = True
+    print("FAIL balance after moving 1500000 to 1000000")
+call(200, "POST", f"/v1/accounts/{ids[1]}/restore", None, token)
 for p in ("/v1/me", "/v1/accounts", "/v1/bills", "/v1/goals", "/v1/dashboard", "/v1/planning/safe-to-spend"):
     call(200, "GET", p, None, token)
 call(202, "POST", "/v1/me/deletion", {"confirmation": "HAPUS", "password": password}, token)

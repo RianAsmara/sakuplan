@@ -101,7 +101,9 @@ func (s *Server) routes() {
 	secured.Post("/accounts", s.createAccount)
 	secured.Get("/accounts/:id", s.getAccount)
 	secured.Get("/accounts/:id/balance", s.getAccountBalance)
-	secured.Delete("/accounts/:id", s.archiveAccount)
+	secured.Put("/accounts/:id", s.updateAccount)
+	secured.Post("/accounts/:id/archive", s.archiveAccount)
+	secured.Post("/accounts/:id/restore", s.restoreAccount)
 
 	secured.Get("/categories", s.listCategories)
 	secured.Post("/categories", s.createCategory)

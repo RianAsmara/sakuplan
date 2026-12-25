@@ -82,6 +82,21 @@ Example: rent 1,000,000 as a bill, allocation for Tempat Tinggal 581,818. After 
   and the cycle in which the commitment started, are not judged.
 - `monthly_commitment` in the API and database means the commitment per cycle.
 
+## Deleting and editing an account (ACC-002, ACC-004)
+
+- The app says "hapus"; the account is archived. Its transactions stay in the history and in every report, and it can be
+  brought back with everything it held.
+- Money left on it is either moved to another account, as a transfer dated now, or left on it. Left money is no longer
+  liquid: `until_payday` falls by exactly the balance if the account was spendable, and does not change otherwise.
+  Only a balance above zero can be moved.
+  Example: until_payday 1,000,000 with 500,000 of it on GoPay. Moved to cash: 1,000,000. Left: 500,000.
+- An account that pays an active bill can only be deleted when another account takes over its bills. A stopped bill of a
+  deleted account cannot be started again until the account is back.
+- The request names the balance the user saw. If it changed since, nothing happens.
+- An edit corrects the account as if it had been entered that way from the start. A new opening balance shifts the
+  balance, and `liquid` if spendable, by the difference; it is neither income nor expense. When an account becomes
+  a savings account, contributions made from it no longer reduce a commitment.
+
 ## Onboarding plan (ONB-003)
 
 Full formulas and examples: `docs/superpowers/specs/2026-12-24-onboarding-plan-design.md`.
@@ -115,3 +130,4 @@ Full formulas and examples: `docs/superpowers/specs/2026-12-24-onboarding-plan-d
 | 2026-12-24 | Can the buffer be used for a surprise? | Yes. The user releases it for the rest of the cycle. |
 | 2026-12-24 | Does onboarding fill in the savings? | No. It shows the most that fits; the user chooses. |
 | 2026-12-24 | Does expected daily or weekly income count before it is received? | No, only money in hand. |
+| 2026-12-25 | What happens to the money and bills of a deleted account? | The user moves the money or leaves it and sees the effect; active bills need another account; it can be brought back. |

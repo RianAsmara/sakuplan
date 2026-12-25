@@ -85,6 +85,15 @@ func (r *AccountRepo) List(c context.Context, u string, a bool) ([]domain.Financ
 func (r *AccountRepo) Update(c context.Context, v domain.FinancialAccount) (domain.FinancialAccount, error) {
 	return r.s.UpdateAccount(c, v)
 }
+func (r *AccountRepo) GetForEntry(c context.Context, u, id string) (domain.FinancialAccount, error) {
+	return r.s.GetAccountForEntry(c, u, id)
+}
+func (r *AccountRepo) GetForUpdate(c context.Context, u, id string) (domain.FinancialAccount, error) {
+	return r.s.GetAccountForUpdate(c, u, id)
+}
+func (r *AccountRepo) Restore(c context.Context, u, id string, t time.Time) error {
+	return r.s.RestoreAccount(c, u, id, t)
+}
 func (r *AccountRepo) Archive(c context.Context, u, id string, t time.Time) error {
 	return r.s.ArchiveAccount(c, u, id, t)
 }
@@ -190,6 +199,9 @@ func (r *BillRepo) List(c context.Context, u string, a bool) ([]domain.Recurring
 }
 func (r *BillRepo) SetActive(c context.Context, u, id string, active bool, today, at time.Time) (bool, error) {
 	return r.s.SetBillActive(c, u, id, active, today, at)
+}
+func (r *BillRepo) MoveToAccount(c context.Context, u, from, to string, t time.Time) error {
+	return r.s.MoveBillsToAccount(c, u, from, to, t)
 }
 func (r *BillRepo) AddOccurrence(c context.Context, v domain.BillOccurrence) (domain.BillOccurrence, error) {
 	return r.s.AddBillOccurrence(c, v)

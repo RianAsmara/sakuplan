@@ -20,7 +20,8 @@ func TestStopBillAndArchiveGoalHTTPFlow(t *testing.T) {
 			owner = id
 		}
 	}
-	fixtures.Bills.Items = []domain.RecurringBill{{ID: "b1", UserID: owner, Name: "Kos", Amount: 100, DueDay: 30, Active: true, CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}}
+	fixtures.Accounts.ByID["a1"] = domain.FinancialAccount{ID: "a1", UserID: owner}
+	fixtures.Bills.Items = []domain.RecurringBill{{ID: "b1", UserID: owner, AccountID: "a1", Name: "Kos", Amount: 100, DueDay: 30, Active: true, CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}}
 	fixtures.Goals.Items["g1"] = domain.SavingGoal{ID: "g1", UserID: owner, Name: "Umrah", TargetAmount: 100, Status: domain.GoalActive}
 
 	steps := []struct {

@@ -199,6 +199,12 @@ func scanAccount(row pgx.Row) (domain.FinancialAccount, error) {
 func (s *Store) GetAccount(ctx context.Context, u, id string) (domain.FinancialAccount, error) {
 	return scanAccount(s.db(ctx).QueryRow(ctx, `SELECT id,user_id,name,type,currency,initial_balance,spendable,archived_at,created_at,updated_at FROM financial_accounts WHERE id=$1 AND user_id=$2`, id, u))
 }
+func (s *Store) GetAccountForEntry(ctx context.Context, u, id string) (domain.FinancialAccount, error) {
+	return scanAccount(s.db(ctx).QueryRow(ctx, `SELECT id,user_id,name,type,currency,initial_balance,spendable,archived_at,created_at,updated_at FROM financial_accounts WHERE id=$1 AND user_id=$2 FOR SHARE`, id, u))
+}
+func (s *Store) GetAccountForUpdate(ctx context.Context, u, id string) (domain.FinancialAccount, error) {
+	return scanAccount(s.db(ctx).QueryRow(ctx, `SELECT id,user_id,name,type,currency,initial_balance,spendable,archived_at,created_at,updated_at FROM financial_accounts WHERE id=$1 AND user_id=$2 FOR UPDATE`, id, u))
+}
 func (s *Store) ListAccounts(ctx context.Context, u string, arch bool) ([]domain.FinancialAccount, error) {
 	rows, err := s.db(ctx).Query(ctx, `SELECT id,user_id,name,type,currency,initial_balance,spendable,archived_at,created_at,updated_at FROM financial_accounts WHERE user_id=$1 AND ($2 OR archived_at IS NULL) ORDER BY created_at`, u, arch)
 	if err != nil {
@@ -216,7 +222,7 @@ func (s *Store) ListAccounts(ctx context.Context, u string, arch bool) ([]domain
 	return out, rows.Err()
 }
 func (s *Store) UpdateAccount(ctx context.Context, a domain.FinancialAccount) (domain.FinancialAccount, error) {
-	_, err := s.db(ctx).Exec(ctx, `UPDATE financial_accounts SET name=$3,type=$4,spendable=$5,updated_at=$6 WHERE id=$1 AND user_id=$2`, a.ID, a.UserID, a.Name, a.Type, a.Spendable, a.UpdatedAt)
+	_, err := s.db(ctx).Exec(ctx, `UPDATE financial_accounts SET name=$3,type=$4,spendable=$5,initial_balance=$6,updated_at=$7 WHERE id=$1 AND user_id=$2`, a.ID, a.UserID, a.Name, a.Type, a.Spendable, a.InitialBalance, a.UpdatedAt)
 	return a, mapError(err)
 }
 func (s *Store) ArchiveAccount(ctx context.Context, u, id string, at time.Time) error {
@@ -224,6 +230,10 @@ func (s *Store) ArchiveAccount(ctx context.Context, u, id string, at time.Time) 
 	if err == nil && tag.RowsAffected() == 0 {
 		return domain.ErrNotFound
 	}
+	return mapError(err)
+}
+func (s *Store) RestoreAccount(ctx context.Context, u, id string, at time.Time) error {
+	_, err := s.db(ctx).Exec(ctx, `UPDATE financial_accounts SET archived_at=NULL,updated_at=$3 WHERE id=$1 AND user_id=$2 AND archived_at IS NOT NULL`, id, u, at)
 	return mapError(err)
 }
 func (s *Store) AccountBalance(ctx context.Context, u, id string) (domain.Money, error) {
@@ -643,6 +653,10 @@ func (s *Store) GetBillOccurrenceByTransactionID(ctx context.Context, userID, tr
 
 // SetBillActive locks the bill with its first statement, so of two equal
 // requests only one records a pause.
+func (s *Store) MoveBillsToAccount(ctx context.Context, u, from, to string, at time.Time) error {
+	_, err := s.db(ctx).Exec(ctx, `UPDATE recurring_bills SET account_id=$3,updated_at=$4 WHERE user_id=$1 AND account_id=$2`, u, from, to, at)
+	return mapError(err)
+}
 func (s *Store) SetBillActive(ctx context.Context, u, id string, active bool, today, at time.Time) (bool, error) {
 	changed := false
 	err := s.WithinTransaction(ctx, func(txctx context.Context) error {

@@ -42,9 +42,15 @@ type SessionRepository interface {
 type AccountRepository interface {
 	Create(context.Context, FinancialAccount) (FinancialAccount, error)
 	Get(context.Context, string, string) (FinancialAccount, error)
+	// GetForEntry also keeps the account from being archived or edited until the
+	// surrounding unit of work ends. Use it before booking money on an account.
+	GetForEntry(context.Context, string, string) (FinancialAccount, error)
+	// GetForUpdate also waits for bookings in progress and holds off new ones.
+	GetForUpdate(context.Context, string, string) (FinancialAccount, error)
 	List(context.Context, string, bool) ([]FinancialAccount, error)
 	Update(context.Context, FinancialAccount) (FinancialAccount, error)
 	Archive(context.Context, string, string, time.Time) error
+	Restore(context.Context, string, string, time.Time) error
 	Balance(context.Context, string, string) (Money, error)
 	LiquidBalance(context.Context, string) (Money, error)
 }
@@ -96,6 +102,8 @@ type BillRepository interface {
 	// SetActive stops a bill or starts it again and records the pause; today is
 	// the user's calendar day. It reports false when nothing changed.
 	SetActive(ctx context.Context, userID, billID string, active bool, today, at time.Time) (bool, error)
+	// MoveToAccount lets another account pay every bill of from, stopped ones too.
+	MoveToAccount(ctx context.Context, userID, from, to string, at time.Time) error
 	// AddOccurrence returns ErrConflict when the due date is already paid.
 	AddOccurrence(context.Context, BillOccurrence) (BillOccurrence, error)
 	// GetOccurrenceByTransactionID also finds a voided occurrence.

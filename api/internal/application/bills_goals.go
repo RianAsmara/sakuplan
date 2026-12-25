@@ -93,6 +93,14 @@ func (s *BillService) SetActive(ctx context.Context, user domain.User, billID st
 		}
 		action := "bill.stopped"
 		if active {
+			// It could not be paid from a deleted account.
+			account, accountErr := s.accounts.GetForEntry(txctx, user.ID, out.AccountID)
+			if accountErr != nil {
+				return accountErr
+			}
+			if account.ArchivedAt != nil {
+				return domain.ErrConflict
+			}
 			action = "bill.resumed"
 		}
 		return s.audits.Append(txctx, domain.AuditEvent{ID: s.ids.New(), ActorType: "user", ActorID: user.ID, Action: action, TargetType: "bill", TargetID: billID, OccurredAt: now})
@@ -152,7 +160,7 @@ func (s *BillService) MarkPaid(ctx context.Context, userID string, in MarkBillPa
 		if !bill.IsOccurrence(due, location) {
 			return domain.ErrInvalidInput
 		}
-		account, err := s.accounts.Get(txctx, userID, bill.AccountID)
+		account, err := s.accounts.GetForEntry(txctx, userID, bill.AccountID)
 		if err != nil {
 			return err
 		}
@@ -301,7 +309,7 @@ func (s *GoalService) Contribute(ctx context.Context, userID string, in Contribu
 		if goal.Status == domain.GoalArchived {
 			return domain.ErrConflict
 		}
-		account, err := s.accounts.Get(txctx, userID, in.AccountID)
+		account, err := s.accounts.GetForEntry(txctx, userID, in.AccountID)
 		if err != nil {
 			return err
 		}

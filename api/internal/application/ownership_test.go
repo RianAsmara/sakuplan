@@ -12,7 +12,7 @@ import (
 )
 
 func TestAccountRejectsUnknownType(t *testing.T) {
-	svc := application.NewAccountService(testkit.NewAccounts(), testkit.Clock{Time: time.Now()}, &testkit.IDs{})
+	svc := application.NewAccountService(testkit.NewAccounts(), &testkit.Bills{}, nil, &testkit.Audits{}, testkit.UOW{}, testkit.Clock{Time: time.Now()}, &testkit.IDs{})
 	_, err := svc.Create(context.Background(), "u1", application.CreateAccountInput{Name: "Invalid", Type: domain.AccountType("crypto"), Currency: "IDR"})
 	if !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("expected invalid input, got %v", err)

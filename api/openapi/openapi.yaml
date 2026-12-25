@@ -314,11 +314,66 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Account' }
         '404': { $ref: '#/components/responses/Error' }
-    delete:
+    put:
+      tags: [Accounts]
+      operationId: updateAccount
+      description: >-
+        Corrects an account as if it had been entered this way from the start
+        (ACC-002). A new initial balance shifts the balance by the difference.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountRequest' }
+      responses:
+        '200':
+          description: Updated account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/accounts/{id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    post:
       tags: [Accounts]
       operationId: archiveAccount
+      description: >-
+        Takes an account out of use and keeps its history (ACC-004). Archiving an
+        archived account changes nothing, so the request needs no idempotency key.
+        Answers 409 and changes nothing when the balance is no longer the
+        expected one, an active bill has no other account to pay it, or a
+        receiving account is archived.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveAccountRequest' }
       responses:
-        '204': { description: Account archived. }
+        '200':
+          description: Archived account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/accounts/{id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      tags: [Accounts]
+      operationId: restoreAccount
+      description: Brings an archived account back with everything it held.
+      responses:
+        '200':
+          description: Account in use again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '404': { $ref: '#/components/responses/Error' }
   /v1/accounts/{id}/balance:
     parameters:
       - $ref: '#/components/parameters/ResourceID'
@@ -930,6 +985,30 @@ components:
         currency: { type: string, default: IDR }
         initial_balance: { $ref: '#/components/schemas/Money' }
         spendable: { type: boolean }
+    UpdateAccountRequest:
+      type: object
+      required: [name, type, initial_balance, spendable]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        type: { $ref: '#/components/schemas/AccountType' }
+        initial_balance: { $ref: '#/components/schemas/Money' }
+        spendable: { type: boolean }
+    ArchiveAccountRequest:
+      type: object
+      required: [expected_balance]
+      properties:
+        expected_balance:
+          type: integer
+          format: int64
+          description: The balance the user saw. Can be negative.
+        move_balance_to_account_id:
+          type: string
+          format: uuid
+          description: Receives what is left. Without it the money stays on the archived account and is no longer liquid. Only for a balance above zero.
+        move_bills_to_account_id:
+          type: string
+          format: uuid
+          description: Pays the bills from now on. Required while the account pays an active bill.
     Account:
       allOf:
         - $ref: '#/components/schemas/CreateAccountRequest'

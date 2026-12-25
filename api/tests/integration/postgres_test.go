@@ -131,7 +131,7 @@ func TestPostgresLedgerAndBudgetConstraints(t *testing.T) {
 	budgets := postgres.NewBudgetRepo(store)
 
 	user := createUser(t, users, ids, now)
-	accountService := application.NewAccountService(accounts, clock, ids)
+	accountService := application.NewAccountService(accounts, postgres.NewBillRepo(store), postgres.NewTransactionRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, store, clock, ids)
 	budgetService := application.NewBudgetService(budgets, categories, postgres.NewBillRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 
@@ -234,7 +234,7 @@ func TestPostgresReportingQueries(t *testing.T) {
 	bills := postgres.NewBillRepo(store)
 
 	user := createUser(t, users, ids, now)
-	accountService := application.NewAccountService(accounts, clock, ids)
+	accountService := application.NewAccountService(accounts, postgres.NewBillRepo(store), postgres.NewTransactionRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 	transactionService := application.NewTransactionService(transactions, accounts, categories, store, clock, ids)
 	budgetService := application.NewBudgetService(budgets, categories, postgres.NewBillRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 
@@ -372,7 +372,7 @@ func TestPostgresMarkBillPaid(t *testing.T) {
 	bills := postgres.NewBillRepo(store)
 
 	user := createUser(t, users, ids, now)
-	accountService := application.NewAccountService(accounts, clock, ids)
+	accountService := application.NewAccountService(accounts, postgres.NewBillRepo(store), postgres.NewTransactionRepo(store), postgres.NewAuditRepo(store), store, clock, ids)
 	billService := application.NewBillService(bills, accounts, categories, transactions, postgres.NewAuditRepo(store), store, clock, ids)
 
 	cash, err := accountService.Create(ctx, user.ID, application.CreateAccountInput{
