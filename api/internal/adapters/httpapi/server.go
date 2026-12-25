@@ -37,6 +37,7 @@ type Services struct {
 	Deletion        *application.AccountDeletionService
 	Notifications   *application.NotificationService
 	Suggestions     *application.SuggestionService
+	Onboarding      *application.OnboardingService
 }
 
 type Server struct {
@@ -96,6 +97,10 @@ func (s *Server) routes() {
 	secured.Post("/me/deletion", s.requestAccountDeletion)
 	secured.Get("/sessions", s.listSessions)
 	secured.Delete("/sessions/:id", s.revokeSession)
+
+	secured.Post("/onboarding/preview", s.previewOnboarding)
+	secured.Post("/onboarding/apply", s.applyOnboarding)
+	secured.Post("/onboarding/skip", s.skipOnboarding)
 
 	secured.Get("/accounts", s.listAccounts)
 	secured.Post("/accounts", s.createAccount)

@@ -22,6 +22,10 @@ var defaultCategoryWeights = map[string]int{
 	"00000000-0000-4000-8000-000000000105": 10, // Kesehatan: health
 	"00000000-0000-4000-8000-000000000106": 10, // Pendidikan
 	"00000000-0000-4000-8000-000000000107": 10, // Hiburan: lifestyle
+	// Not everybody has these. Whoever does says so in the onboarding.
+	"00000000-0000-4000-8000-000000000108": 0, // Anak
+	"00000000-0000-4000-8000-000000000109": 0, // Keluarga
+	instalmentCategory:                     0,
 }
 
 // customCategoryWeight applies to categories the user added, whose purpose is

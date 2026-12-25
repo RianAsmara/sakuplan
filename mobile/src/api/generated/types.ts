@@ -625,6 +625,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/onboarding/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Calculates a first plan and stores nothing. */
+        post: operations["previewOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/onboarding/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stores the accounts, bills, goals, payday and budgets of a preview, all or nothing. */
+        post: operations["applyOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/onboarding/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Leaves the onboarding for later. Has no effect once it is completed. */
+        post: operations["skipOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/planning/buffer-release": {
         parameters: {
             query?: never;
@@ -816,6 +867,8 @@ export interface components {
             payday: number;
             minimum_buffer: components["schemas"]["Money"];
             ai_consent: boolean;
+            /** @enum {string} */
+            onboarding_status: "pending" | "skipped" | "completed";
         };
         TokenPair: {
             access_token: string;
@@ -1274,6 +1327,143 @@ export interface components {
             explanation: string;
             /** @enum {string} */
             explanation_source: "template" | "ai";
+        };
+        /** @description Only what is new. Records that exist already are added by the API. A null income, bills or living means unanswered; an empty list means none. */
+        OnboardingAnswers: {
+            payday: number;
+            /** @description YYYY-MM-DD within a week of the payday, or empty when the money comes on it. */
+            next_income_on?: string;
+            /** @description Counts only when the full cycle starts today. */
+            income_received?: boolean;
+            income_varies?: boolean;
+            income?: components["schemas"]["Money"] | null;
+            accounts?: components["schemas"]["OnboardingAccount"][] | null;
+            bills?: components["schemas"]["OnboardingBill"][] | null;
+            living?: components["schemas"]["OnboardingLiving"][] | null;
+            saving_goal?: components["schemas"]["OnboardingGoal"] | null;
+            large_costs?: components["schemas"]["OnboardingCost"][] | null;
+            savings?: components["schemas"]["Money"];
+            reserve?: components["schemas"]["Money"] | null;
+        };
+        OnboardingAccount: {
+            /** @description Names the account within the request. */
+            ref: string;
+            name: string;
+            type: components["schemas"]["AccountType"];
+            balance: components["schemas"]["Money"];
+            spendable: boolean;
+        };
+        OnboardingBill: {
+            name: string;
+            amount: components["schemas"]["Money"];
+            due_day: number;
+            /** Format: uuid */
+            category_id: string;
+            /** @description The id of an account or the ref of a new one. */
+            account: string;
+            /**
+             * Format: date
+             * @description The oldest due date that is not paid yet.
+             */
+            first_due_date: string;
+        };
+        /** @description A living cost per month. */
+        OnboardingLiving: {
+            name: string;
+            /** Format: uuid */
+            category_id: string;
+            amount: components["schemas"]["Money"];
+        };
+        /** @description A null target stands for one month of bills and living costs. */
+        OnboardingGoal: {
+            name: string;
+            target_amount?: components["schemas"]["Money"] | null;
+            /** @description YYYY-MM-DD or empty. */
+            target_date?: string;
+        };
+        /** @description A large cost to come. The amount is what is still missing. */
+        OnboardingCost: {
+            name: string;
+            amount: components["schemas"]["Money"];
+            /** Format: date */
+            date: string;
+        };
+        PlanLine: {
+            name: string;
+            /** Format: uuid */
+            category_id?: string;
+            amount: components["schemas"]["Money"];
+            /** @enum {string} */
+            source: "answer" | "estimate";
+        };
+        PlanCost: {
+            name: string;
+            amount: components["schemas"]["Money"];
+            needed: components["schemas"]["Money"];
+            /** Format: date */
+            due: string;
+            /** @description The money does not reach. Nothing is set aside. */
+            postponed: boolean;
+        };
+        /** @description income + shortfall = carried_shortfall + bills + living + reserve + existing_goals + dated + savings + unallocated */
+        PlanPart: {
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+            income: components["schemas"]["Money"];
+            carried_shortfall: components["schemas"]["Money"];
+            bills: components["schemas"]["Money"];
+            living: components["schemas"]["Money"];
+            reserve: components["schemas"]["Money"];
+            existing_goals: components["schemas"]["Money"];
+            dated: components["schemas"]["Money"];
+            savings: components["schemas"]["Money"];
+            unallocated: components["schemas"]["Money"];
+            shortfall: components["schemas"]["Money"];
+            bill_lines: components["schemas"]["PlanLine"][];
+            living_lines: components["schemas"]["PlanLine"][];
+            costs: components["schemas"]["PlanCost"][];
+        };
+        OnboardingPreview: {
+            /** Format: date */
+            date: string;
+            /** @description Unanswered questions. There are no periods while this is not empty. */
+            missing: ("income" | "accounts" | "bills" | "living")[];
+            first: components["schemas"]["PlanPart"] | null;
+            full: components["schemas"]["PlanPart"] | null;
+            most_savings: components["schemas"]["Money"];
+            most_reserve: components["schemas"]["Money"];
+            extra_money: components["schemas"]["Money"];
+            one_month: components["schemas"]["Money"];
+            bills_on_payday: components["schemas"]["Money"];
+            instalments: components["schemas"]["Money"];
+            warnings: ("SHORTFALL_BEFORE_PAYDAY" | "SHORTFALL" | "LARGE_COSTS_POSTPONED" | "EXISTING_GOALS_DO_NOT_FIT" | "INSTALMENTS_HIGH" | "INSTALMENTS_VERY_HIGH" | "FUTURE_INCOME_NOT_COUNTED" | "SAVINGS_LOWERED")[];
+            saving_goal: components["schemas"]["PreviewGoal"] | null;
+            replaces: components["schemas"]["ReplacedBudget"][];
+            preview_id: string;
+            needs_acknowledgement: boolean;
+        };
+        PreviewGoal: {
+            name: string;
+            target_amount: components["schemas"]["Money"];
+            /** @enum {string} */
+            source: "answer" | "estimate";
+            per_cycle: components["schemas"]["Money"];
+        };
+        ReplacedBudget: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+        };
+        ApplyOnboardingRequest: {
+            answers: components["schemas"]["OnboardingAnswers"];
+            preview_id: string;
+            acknowledge_shortfall?: boolean;
+            replace_budgets?: boolean;
         };
         ErrorEnvelope: {
             error: {
@@ -2392,6 +2582,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+        };
+    };
+    previewOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingAnswers"];
+            };
+        };
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingPreview"];
+                };
+            };
+            /** @description The onboarding is completed, or a name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    applyOnboarding: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyOnboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored. A retry with the same key returns the same. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description The figures changed since the preview, a shortfall or replaced budget was not confirmed, or the onboarding is completed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    skipOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
                 };
             };
         };

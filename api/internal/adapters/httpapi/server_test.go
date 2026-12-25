@@ -26,7 +26,8 @@ func (testAccess) Issue(userID, sessionID string, role domain.UserRole, now time
 }
 
 func (testAccess) Parse(raw string, _ time.Time) (ports.AccessClaims, error) {
-	raw, ok := strings.CutPrefix(raw, "access:")
+	// The header belongs to fiber and changes with the next request.
+	raw, ok := strings.CutPrefix(strings.Clone(raw), "access:")
 	userID, sessionID, _ := strings.Cut(raw, "|")
 	if !ok || userID == "" {
 		return ports.AccessClaims{}, domain.ErrUnauthorized
@@ -90,6 +91,7 @@ func newProxiedTestServer(proxies ProxyConfig) (*Server, *testFixtures) {
 		Planning:        planningService,
 		Buffer:          application.NewBufferService(users, audits, testkit.UOW{}, clock, ids),
 		Recommendations: recommendationService,
+		Onboarding:      application.NewOnboardingService(users, accounts, categories, budgets, bills, goals, audits, accountService, billService, goalService, testkit.UOW{}, clock, ids),
 		Reporting:       reportingService,
 		Deletion:        application.NewAccountDeletionService(users, sessions, &testkit.UserData{}, testkit.NewJobs(), audits, testkit.Hasher{}, ratelimit.NewMemory(5, 15*time.Minute), testkit.UOW{}, clock, ids, 720*time.Hour),
 	}, access, ids, clock, nil, proxies, slog.New(slog.NewTextHandler(io.Discard, nil)))

@@ -22,6 +22,14 @@ const (
 	RoleAuditor    UserRole = "auditor"
 )
 
+type OnboardingStatus string
+
+const (
+	OnboardingPending   OnboardingStatus = "pending"
+	OnboardingSkipped   OnboardingStatus = "skipped"
+	OnboardingCompleted OnboardingStatus = "completed"
+)
+
 type User struct {
 	ID            string
 	Email         string
@@ -46,8 +54,18 @@ type User struct {
 	AIConsentVersion string
 	AIConsentAt      *time.Time
 
+	Onboarding OnboardingState
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// OnboardingState holds the request that completed the onboarding, so that a
+// retry can be told from a second one.
+type OnboardingState struct {
+	Status      OnboardingStatus
+	Key         string
+	RequestHash string
 }
 
 type RefreshSession struct {

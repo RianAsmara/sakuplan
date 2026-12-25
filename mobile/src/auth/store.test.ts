@@ -11,6 +11,7 @@ const testUser = {
   payday: 25,
   minimum_buffer: 0,
   ai_consent: false,
+  onboarding_status: 'completed' as const,
 }
 
 describe('useAuthStore', () => {

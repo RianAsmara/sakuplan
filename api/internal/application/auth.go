@@ -78,7 +78,7 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (TokenPair
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("hash password: %w", err)
 	}
-	user := domain.User{ID: s.ids.New(), Email: in.Email, DisplayName: in.DisplayName, PasswordHash: hash, Status: domain.UserStatusActive, Role: domain.RoleUser, Currency: "IDR", Timezone: "Asia/Jakarta", Payday: 25, AcceptedTermsVersion: in.AcceptedTermsVersion, AcceptedPrivacyVersion: in.AcceptedPrivacyVersion, CreatedAt: now, UpdatedAt: now}
+	user := domain.User{ID: s.ids.New(), Email: in.Email, DisplayName: in.DisplayName, PasswordHash: hash, Status: domain.UserStatusActive, Role: domain.RoleUser, Currency: "IDR", Timezone: "Asia/Jakarta", Payday: 25, Onboarding: domain.OnboardingState{Status: domain.OnboardingPending}, AcceptedTermsVersion: in.AcceptedTermsVersion, AcceptedPrivacyVersion: in.AcceptedPrivacyVersion, CreatedAt: now, UpdatedAt: now}
 	var pair TokenPair
 	err = s.uow.WithinTransaction(ctx, func(txctx context.Context) error {
 		created, err := s.users.Create(txctx, user)

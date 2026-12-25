@@ -22,6 +22,9 @@ func (r *UserRepo) GetForUpdate(c context.Context, id string) (domain.User, erro
 func (r *UserRepo) GetByEmail(c context.Context, e string) (domain.User, error) {
 	return r.s.GetUserByEmail(c, e)
 }
+func (r *UserRepo) SetOnboarding(c context.Context, id string, o domain.OnboardingState, at time.Time) error {
+	return r.s.SetOnboarding(c, id, o, at)
+}
 func (r *UserRepo) ReleaseBuffer(c context.Context, id string, today, since, at time.Time) (bool, error) {
 	return r.s.ReleaseBuffer(c, id, today, since, at)
 }
@@ -177,6 +180,9 @@ func (r *BudgetRepo) GetActive(c context.Context, u string, t time.Time) (domain
 }
 func (r *BudgetRepo) Activate(c context.Context, u, id string, t time.Time) (domain.BudgetPeriod, error) {
 	return r.s.ActivateBudget(c, u, id, t)
+}
+func (r *BudgetRepo) Close(c context.Context, u, id string, t time.Time) error {
+	return r.s.CloseBudget(c, u, id, t)
 }
 func (r *BudgetRepo) ReplaceAllocations(c context.Context, u, id string, a []domain.BudgetAllocation, t time.Time) (domain.BudgetPeriod, error) {
 	return r.s.ReplaceBudgetAllocations(c, u, id, a, t)

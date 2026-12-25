@@ -753,6 +753,61 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SafeToSpend' }
+  /v1/onboarding/preview:
+    post:
+      tags: [Onboarding]
+      operationId: previewOnboarding
+      description: Calculates a first plan and stores nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OnboardingAnswers' }
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardingPreview' }
+        '409':
+          description: The onboarding is completed, or a name is taken.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  /v1/onboarding/apply:
+    post:
+      tags: [Onboarding]
+      operationId: applyOnboarding
+      description: Stores the accounts, bills, goals, payday and budgets of a preview, all or nothing.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplyOnboardingRequest' }
+      responses:
+        '200':
+          description: Stored. A retry with the same key returns the same.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '409':
+          description: The figures changed since the preview, a shortfall or replaced budget was not confirmed, or the onboarding is completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  /v1/onboarding/skip:
+    post:
+      tags: [Onboarding]
+      operationId: skipOnboarding
+      description: Leaves the onboarding for later. Has no effect once it is completed.
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
   /v1/planning/buffer-release:
     post:
       tags: [Planning]
@@ -952,7 +1007,7 @@ components:
         ai_consent: { type: boolean }
     User:
       type: object
-      required: [id, email, display_name, status, role, currency, timezone, payday, minimum_buffer, ai_consent]
+      required: [id, email, display_name, status, role, currency, timezone, payday, minimum_buffer, ai_consent, onboarding_status]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, format: email }
@@ -964,6 +1019,7 @@ components:
         payday: { type: integer, minimum: 1, maximum: 31 }
         minimum_buffer: { $ref: '#/components/schemas/Money' }
         ai_consent: { type: boolean }
+        onboarding_status: { type: string, enum: [pending, skipped, completed] }
     TokenPair:
       type: object
       required: [access_token, access_expires_at, refresh_token, refresh_expires_at, user]
@@ -1480,6 +1536,146 @@ components:
         reason_code: { type: string, enum: [SPENDING_ABOVE_ALLOCATION, SPENDING_WITHOUT_ALLOCATION, SPENDING_BELOW_ALLOCATION] }
         explanation: { type: string }
         explanation_source: { type: string, enum: [template, ai] }
+    OnboardingAnswers:
+      type: object
+      description: Only what is new. Records that exist already are added by the API. A null income, bills or living means unanswered; an empty list means none.
+      required: [payday]
+      properties:
+        payday: { type: integer, minimum: 1, maximum: 31 }
+        next_income_on: { type: string, description: 'YYYY-MM-DD within a week of the payday, or empty when the money comes on it.' }
+        income_received: { type: boolean, description: Counts only when the full cycle starts today. }
+        income_varies: { type: boolean }
+        income: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        accounts: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingAccount' }, maxItems: 50 }
+        bills: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingBill' }, maxItems: 50 }
+        living: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingLiving' }, maxItems: 50 }
+        saving_goal: { oneOf: [{ $ref: '#/components/schemas/OnboardingGoal' }, { type: 'null' }] }
+        large_costs: { type: [array, 'null'], items: { $ref: '#/components/schemas/OnboardingCost' }, maxItems: 50 }
+        savings: { $ref: '#/components/schemas/Money' }
+        reserve: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+    OnboardingAccount:
+      type: object
+      required: [ref, name, type, balance, spendable]
+      properties:
+        ref: { type: string, description: Names the account within the request. }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        type: { $ref: '#/components/schemas/AccountType' }
+        balance: { $ref: '#/components/schemas/Money' }
+        spendable: { type: boolean }
+    OnboardingBill:
+      type: object
+      required: [name, amount, due_day, category_id, account, first_due_date]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        amount: { $ref: '#/components/schemas/Money' }
+        due_day: { type: integer, minimum: 1, maximum: 31 }
+        category_id: { type: string, format: uuid }
+        account: { type: string, description: The id of an account or the ref of a new one. }
+        first_due_date: { type: string, format: date, description: The oldest due date that is not paid yet. }
+    OnboardingLiving:
+      type: object
+      description: A living cost per month.
+      required: [name, category_id, amount]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        category_id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+    OnboardingGoal:
+      type: object
+      description: A null target stands for one month of bills and living costs.
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        target_amount: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        target_date: { type: string, description: 'YYYY-MM-DD or empty.' }
+    OnboardingCost:
+      type: object
+      description: A large cost to come. The amount is what is still missing.
+      required: [name, amount, date]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        amount: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+    PlanLine:
+      type: object
+      required: [name, amount, source]
+      properties:
+        name: { type: string }
+        category_id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        source: { type: string, enum: [answer, estimate] }
+    PlanCost:
+      type: object
+      required: [name, amount, needed, due, postponed]
+      properties:
+        name: { type: string }
+        amount: { $ref: '#/components/schemas/Money' }
+        needed: { $ref: '#/components/schemas/Money' }
+        due: { type: string, format: date }
+        postponed: { type: boolean, description: The money does not reach. Nothing is set aside. }
+    PlanPart:
+      type: object
+      description: >-
+        income + shortfall = carried_shortfall + bills + living + reserve + existing_goals + dated + savings + unallocated
+      required: [start, end, income, carried_shortfall, bills, living, reserve, existing_goals, dated, savings, unallocated, shortfall, bill_lines, living_lines, costs]
+      properties:
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+        income: { $ref: '#/components/schemas/Money' }
+        carried_shortfall: { $ref: '#/components/schemas/Money' }
+        bills: { $ref: '#/components/schemas/Money' }
+        living: { $ref: '#/components/schemas/Money' }
+        reserve: { $ref: '#/components/schemas/Money' }
+        existing_goals: { $ref: '#/components/schemas/Money' }
+        dated: { $ref: '#/components/schemas/Money' }
+        savings: { $ref: '#/components/schemas/Money' }
+        unallocated: { $ref: '#/components/schemas/Money' }
+        shortfall: { $ref: '#/components/schemas/Money' }
+        bill_lines: { type: array, items: { $ref: '#/components/schemas/PlanLine' } }
+        living_lines: { type: array, items: { $ref: '#/components/schemas/PlanLine' } }
+        costs: { type: array, items: { $ref: '#/components/schemas/PlanCost' } }
+    OnboardingPreview:
+      type: object
+      required: [date, missing, first, full, most_savings, most_reserve, extra_money, one_month, bills_on_payday, instalments, warnings, saving_goal, replaces, preview_id, needs_acknowledgement]
+      properties:
+        date: { type: string, format: date }
+        missing: { type: array, items: { type: string, enum: [income, accounts, bills, living] }, description: Unanswered questions. There are no periods while this is not empty. }
+        first: { oneOf: [{ $ref: '#/components/schemas/PlanPart' }, { type: 'null' }] }
+        full: { oneOf: [{ $ref: '#/components/schemas/PlanPart' }, { type: 'null' }] }
+        most_savings: { $ref: '#/components/schemas/Money' }
+        most_reserve: { $ref: '#/components/schemas/Money' }
+        extra_money: { $ref: '#/components/schemas/Money' }
+        one_month: { $ref: '#/components/schemas/Money' }
+        bills_on_payday: { $ref: '#/components/schemas/Money' }
+        instalments: { $ref: '#/components/schemas/Money' }
+        warnings: { type: array, items: { type: string, enum: [SHORTFALL_BEFORE_PAYDAY, SHORTFALL, LARGE_COSTS_POSTPONED, EXISTING_GOALS_DO_NOT_FIT, INSTALMENTS_HIGH, INSTALMENTS_VERY_HIGH, FUTURE_INCOME_NOT_COUNTED, SAVINGS_LOWERED] } }
+        saving_goal: { oneOf: [{ $ref: '#/components/schemas/PreviewGoal' }, { type: 'null' }] }
+        replaces: { type: array, items: { $ref: '#/components/schemas/ReplacedBudget' } }
+        preview_id: { type: string }
+        needs_acknowledgement: { type: boolean }
+    PreviewGoal:
+      type: object
+      required: [name, target_amount, source, per_cycle]
+      properties:
+        name: { type: string }
+        target_amount: { $ref: '#/components/schemas/Money' }
+        source: { type: string, enum: [answer, estimate] }
+        per_cycle: { $ref: '#/components/schemas/Money' }
+    ReplacedBudget:
+      type: object
+      required: [id, start, end]
+      properties:
+        id: { type: string, format: uuid }
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+    ApplyOnboardingRequest:
+      type: object
+      required: [answers, preview_id]
+      properties:
+        answers: { $ref: '#/components/schemas/OnboardingAnswers' }
+        preview_id: { type: string }
+        acknowledge_shortfall: { type: boolean }
+        replace_budgets: { type: boolean }
     ErrorEnvelope:
       type: object
       required: [error]

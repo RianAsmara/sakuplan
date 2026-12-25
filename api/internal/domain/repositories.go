@@ -11,13 +11,14 @@ type UserRepository interface {
 	GetByEmail(context.Context, string) (User, error)
 	// GetForUpdate locks the user until the surrounding unit of work ends.
 	GetForUpdate(context.Context, string) (User, error)
-	// UpdateProfile leaves BufferReleasedOn as it is.
+	// UpdateProfile leaves BufferReleasedOn and Onboarding as they are.
 	UpdateProfile(context.Context, User) (User, error)
 	// ReleaseBuffer sets BufferReleasedOn to today and RestoreBuffer clears it.
 	// They report false when it already was released since the given day, or was
 	// not. All are calendar dates of the user.
 	ReleaseBuffer(ctx context.Context, userID string, today, since, at time.Time) (bool, error)
 	RestoreBuffer(ctx context.Context, userID string, since, at time.Time) (bool, error)
+	SetOnboarding(ctx context.Context, userID string, state OnboardingState, at time.Time) error
 	// RequestDeletion returns ErrConflict unless the user is active.
 	RequestDeletion(ctx context.Context, userID string, at time.Time) error
 	// SetPasswordHash returns ErrConflict unless the user is active.
@@ -90,6 +91,8 @@ type BudgetRepository interface {
 	// endedFrom or later. Both are calendar dates.
 	ListReserving(ctx context.Context, userID string, today, endedFrom time.Time) ([]BudgetPeriod, error)
 	Activate(context.Context, string, string, time.Time) (BudgetPeriod, error)
+	// Close returns ErrConflict unless the budget is active.
+	Close(ctx context.Context, userID, budgetID string, at time.Time) error
 	ReplaceAllocations(context.Context, string, string, []BudgetAllocation, time.Time) (BudgetPeriod, error)
 	List(context.Context, string) ([]BudgetPeriod, error)
 }

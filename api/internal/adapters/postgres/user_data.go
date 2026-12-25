@@ -64,7 +64,7 @@ func (s *Store) SetUserPasswordHash(ctx context.Context, id, hash string, at tim
 // AnonymizeUser strips personal data from a user awaiting deletion.
 func (s *Store) AnonymizeUser(ctx context.Context, id string, at time.Time) error {
 	return s.updateOneUser(ctx, `UPDATE users SET status='deleted',email='deleted-'||id||'@deleted.invalid',display_name='',password_hash='',
-		currency=DEFAULT,timezone=DEFAULT,payday=DEFAULT,minimum_buffer=DEFAULT,ai_consent=DEFAULT,ai_consent_version=DEFAULT,ai_consent_at=NULL,buffer_released_on=NULL,updated_at=$2
+		currency=DEFAULT,timezone=DEFAULT,payday=DEFAULT,minimum_buffer=DEFAULT,ai_consent=DEFAULT,ai_consent_version=DEFAULT,ai_consent_at=NULL,buffer_released_on=NULL,onboarding_key=DEFAULT,onboarding_request_hash=DEFAULT,updated_at=$2
 		WHERE id=$1 AND status='deletion_pending'`, id, at)
 }
 

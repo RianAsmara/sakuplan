@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -107,9 +108,18 @@ func (r *Users) GetByEmail(_ context.Context, email string) (domain.User, error)
 func (r *Users) UpdateProfile(_ context.Context, u domain.User) (domain.User, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	u.BufferReleasedOn = r.ByID[u.ID].BufferReleasedOn
+	u.BufferReleasedOn, u.Onboarding = r.ByID[u.ID].BufferReleasedOn, r.ByID[u.ID].Onboarding
 	r.ByID[u.ID] = u
 	return u, nil
+}
+func (r *Users) SetOnboarding(_ context.Context, id string, o domain.OnboardingState, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := r.ByID[id]
+	o.Key = strings.Clone(o.Key) // it may belong to a request
+	u.Onboarding, u.UpdatedAt = o, at
+	r.ByID[id] = u
+	return nil
 }
 func (r *Users) ReleaseBuffer(_ context.Context, id string, today, since, at time.Time) (bool, error) {
 	return r.setBuffer(id, since, at, false, &today), nil
@@ -580,6 +590,15 @@ func (r *Budgets) Activate(_ context.Context, u, id string, at time.Time) (domai
 	b.UpdatedAt = at
 	r.ByID[id] = b
 	return b, nil
+}
+func (r *Budgets) Close(ctx context.Context, u, id string, at time.Time) error {
+	b, err := r.Get(ctx, u, id)
+	if err != nil || b.Status != domain.BudgetActive {
+		return domain.ErrConflict
+	}
+	b.Status, b.UpdatedAt = domain.BudgetClosed, at
+	r.ByID[id] = b
+	return nil
 }
 func (r *Budgets) ReplaceAllocations(_ context.Context, u, id string, a []domain.BudgetAllocation, at time.Time) (domain.BudgetPeriod, error) {
 	b, err := r.Get(context.Background(), u, id)
