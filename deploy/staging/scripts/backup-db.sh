@@ -9,7 +9,7 @@ dir="${BACKUP_DIR:-$HOME/sakuplan-backups}"
 mkdir -p "$dir" && chmod 700 "$dir"
 file="$dir/sakuplan-$(date -u +%Y%m%dT%H%M%SZ).dump"
 trap 'rm -f "$file.partial"' EXIT
-docker compose exec -T postgres pg_dump -U sakuplan_admin -d sakuplan -Fc --no-owner > "$file.partial"
+docker compose exec -T postgres pg_dump -U sakuplan_admin -d sakuplan -Fc --no-owner < /dev/null > "$file.partial"
 docker compose exec -T postgres pg_restore --list < "$file.partial" > /dev/null   # a truncated dump fails here
 mv "$file.partial" "$file"
 find "$dir" -name 'sakuplan-*.dump' -mtime +14 -delete
